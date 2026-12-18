@@ -1,0 +1,148 @@
+// ZSEnviro: Actions that change data: sign in/out, periods, activities, evidence
+import { S, say, sb } from './core.js';
+import { loadOrgData, loadOrgs, loadPeriodData } from './data.js';
+import { render } from './render.js';
+import { run } from './run.js';
+
+// ── actions
+export const signIn = (email, password) => run(async () => {
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  S.session = data.session; await loadOrgs();
+});
+
+export const signUp = (email, password) => run(async () => {
+  const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname.replace(/index\.html$/, '') } });
+  if (error) throw /database error saving new user/i.test(error.message) ? new Error('This email is not approved yet. Please register first.') : error;
+  if (data.session) { S.session = data.session; await loadOrgs(); }
+  else { S.authMode = 'signin'; say('Check your email for a confirmation link, then sign in. If you already have an account, just sign in.', 'ok'); }
+});
+
+export const signOut = () => run(async () => {
+  await sb.auth.signOut();
+  Object.assign(S, { session: null, orgs: [], orgId: null, periods: [], periodId: null, factors: [], activities: [], totals: null, requests: null });
+});
+
+export const removeClient = () => run(async () => {
+  const org = S.orgs.find((o) => o.id === S.orgId);
+  if (!org) return;
+  const typed = prompt(`This permanently deletes "${org.name}" with ALL its periods and entries.\nDownload its report first if you need it.\n\nType the company name exactly to confirm:`);
+  if (typed === null) return;
+  if (typed.trim() !== org.name) { say('The name did not match, so nothing was deleted.'); return; }
+  const { error } = await sb.rpc('delete_organization', { p_org: org.id });
+  if (error) throw error;
+  S.orgId = null; S.periodId = null; await loadOrgs();
+  say(`${org.name} was removed.`, 'ok');
+});
+
+export const createOrg = (name, country, industry) => run(async () => {
+  const { data, error } = await sb.rpc('create_organization', { p_name: name, p_country: country || null, p_industry: industry || null });
+  if (error) throw error;
+  S.orgId = data; S.addingClient = false; S.periodId = null; await loadOrgs();
+});
+
+export const createPeriod = (label, start, end) => run(async () => {
+  const { data, error } = await sb.from('reporting_periods')
+    .insert({ org_id: S.orgId, label, start_date: start, end_date: end }).select().single();
+  if (error) throw error;
+  S.periodId = data.id; await loadOrgData();
+});
+
+export const lockPeriod = () => run(async () => {
+  if (!confirm('Lock this period? Entries can no longer be added, changed or deleted.')) return;
+  const { error } = await sb.from('reporting_periods').update({ status: 'locked' }).eq('id', S.periodId);
+  if (error) throw error;
+  await loadOrgData(); say('Period locked.', 'ok');
+});
+
+export const setGwp = (v) => run(async () => {
+  const { error } = await sb.from('reporting_periods').update({ gwp_version: v }).eq('id', S.periodId);
+  if (error) throw error;
+  await loadOrgData(); say(`GWP set changed to ${v}. Per-gas entries were recalculated.`, 'ok');
+});
+
+export const setSector = (v) => run(async () => {
+  const { data, error } = await sb.from('organizations').update({ industry: v || null }).eq('id', S.orgId).select('id');
+  if (error) throw error;
+  if (!data.length) throw new Error('The database did not allow changing the sector. Your account may not be an owner or admin of this client.');
+  const o = S.orgs.find((x) => x.id === S.orgId); if (o) o.industry = v || null;
+  say('Sector updated.', 'ok');
+});
+
+export const deletePeriod = () => run(async () => {
+  const cur = S.periods.find((p) => p.id === S.periodId);
+  if (!cur) return;
+  const n = S.activities.length;
+  const typed = prompt(`This permanently deletes the period "${cur.label}" (${cur.status}) with its ${n} ${n === 1 ? 'entry' : 'entries'} and attached evidence.\nDownload its report first if you need it.\n\nType the period label exactly to confirm:`);
+  if (typed === null) return;
+  if (typed.trim() !== cur.label) { say('The label did not match, so nothing was deleted.'); return; }
+  const ev = await sb.from('activity_evidence').select('path').eq('period_id', cur.id);
+  if (ev.error) throw ev.error;
+  const { data, error } = await sb.from('reporting_periods').delete().eq('id', cur.id).select('id');
+  if (error) throw error;
+  if (!data.length) throw new Error('The database did not allow deleting this period. Only an administrator can delete periods.');
+  const paths = (ev.data || []).map((x) => x.path).filter(Boolean);
+  if (paths.length) await sb.storage.from('evidence').remove(paths);
+  S.periodId = null; await loadOrgData();
+  say(`Period ${cur.label} was deleted.`, 'ok');
+});
+
+export const unlockPeriod = () => run(async () => {
+  if (!confirm('Unlock this period? Entries can be changed again, so any report already sent may no longer match.')) return;
+  const { data, error } = await sb.from('reporting_periods').update({ status: 'open' }).eq('id', S.periodId).select();
+  if (error) throw error;
+  if (!data.length) throw new Error('The database did not allow unlocking. Your account or a database rule is blocking it.');
+  await loadOrgData(); say('Period unlocked.', 'ok');
+});
+
+export const addActivity = () => run(async () => {
+  const f = S.factors.find((x) => x.id === S.form.factorId);
+  if (!f) throw new Error('Choose an emission factor.');
+  const q = Number(S.form.quantity);
+  if (!(q >= 0) || S.form.quantity === '') throw new Error('Enter a quantity of 0 or more.');
+  const row = {
+    org_id: S.orgId, period_id: S.periodId, factor_id: f.id, quantity: q, unit: f.unit,
+    activity_date: S.form.date || null, description: S.form.description || null,
+    data_quality: S.form.quality ? Number(S.form.quality) : null,
+  };
+  const { error } = await sb.from('activity_data').insert(row);
+  if (error) throw error;
+  S.form.quantity = ''; S.form.description = '';
+  await loadPeriodData(); say('Entry added.', 'ok');
+});
+
+const EV_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'text/csv'];
+
+export const attachEvidence = (activityId, file) => run(async () => {
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) throw new Error('The file is larger than 10 MB.');
+  if (!EV_TYPES.includes(file.type)) throw new Error('Attach a PDF, PNG, JPEG, WebP or CSV file.');
+  const safe = file.name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80);
+  const path = `${S.orgId}/${S.periodId}/${crypto.randomUUID()}-${safe}`;
+  const up = await sb.storage.from('evidence').upload(path, file, { contentType: file.type });
+  if (up.error) throw up.error;
+  const { error } = await sb.from('activity_evidence').insert({ org_id: S.orgId, period_id: S.periodId, activity_id: String(activityId), path, file_name: file.name, mime_type: file.type, size_bytes: file.size, uploaded_by: S.session.user.id });
+  if (error) { await sb.storage.from('evidence').remove([path]); throw error; }
+  await loadPeriodData(); say('Evidence attached.', 'ok');
+});
+
+export const openEvidence = async (path) => {
+  const { data, error } = await sb.storage.from('evidence').createSignedUrl(path, 300);
+  if (error) { say(error.message); render(); return; }
+  window.open(data.signedUrl, '_blank', 'noopener');
+};
+
+export const removeEvidence = (e) => run(async () => {
+  if (!confirm('Remove this file?')) return;
+  const { error } = await sb.from('activity_evidence').delete().eq('id', e.id);
+  if (error) throw error;
+  await sb.storage.from('evidence').remove([e.path]);
+  await loadPeriodData();
+});
+
+export const deleteActivity = (id) => run(async () => {
+  if (!confirm('Delete this entry?')) return;
+  const { error } = await sb.from('activity_data').delete().eq('id', id);
+  if (error) throw error;
+  await loadPeriodData();
+});
