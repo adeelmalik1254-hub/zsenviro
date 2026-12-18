@@ -1,6 +1,8 @@
 // ZSEnviro: render(): chooses which screen to show
 import { viewAuth } from './auth.js';
-import { viewCbam } from './cbam.js';
+import { viewCbam, viewCbamRole } from './cbam.js';
+import { viewCbamImp } from './cbam-importer.js';
+import { viewCbamInst } from './cbam-installations.js';
 import { S, SUPABASE_URL, app, configured, h, isSecretKey, msgBox, say } from './core.js';
 import { viewHeader } from './header.js';
 import { viewHistory } from './history.js';
@@ -48,5 +50,5 @@ export function render() {
   if (!S.orgId || S.addingClient) { app.append(viewCreateOrg()); return; }
   app.append(viewPlanBar() ?? '', viewPeriods());
   if (!S.periodId) { app.append(h('p', { class: 'muted' }, 'Add a reporting period to start recording data.')); return; }
-  app.append(viewTotals(), viewBreakdown(), viewEntryForm(), viewImport(), viewActivities(), viewHistory(), viewMethod() ?? '', viewRegulatory(), viewCbam() ?? '', viewTargets() ?? '', viewVerifierAccess() ?? '', viewVerification() ?? '', viewReport());
+  app.append(viewTotals(), viewBreakdown(), viewEntryForm(), viewImport(), viewActivities(), viewHistory(), viewMethod() ?? '', viewRegulatory(), viewCbamRole() ?? '', viewCbam() ?? '', viewCbamInst() ?? '', viewCbamImp() ?? '', viewTargets() ?? '', viewVerifierAccess() ?? '', viewVerification() ?? '', viewReport());
 }

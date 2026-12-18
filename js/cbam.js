@@ -1,5 +1,6 @@
 // ZSEnviro: CBAM embedded-emissions estimator
 import { S, fmt, h } from './core.js';
+import { render } from './render.js';
 import { regLevels } from './regulations.js';
 import { sget, ssave } from './settings.js';
 import { isMarket } from './util.js';
@@ -7,7 +8,7 @@ import { isMarket } from './util.js';
 // ── CBAM embedded-emissions estimator (inputs are saved per client and period in the database)
 export const cbLoad = () => sget(S.orgId, 'cbam', S.periodId);
 
-const cbSave = (v) => ssave(S.orgId, 'cbam', S.periodId, v);
+export const cbSave = (v) => ssave(S.orgId, 'cbam', S.periodId, v);
 
 export function cbCalc(acts, isMkt, inp) {
   const t = +inp.tonnes; if (!(t > 0)) return null;
@@ -19,10 +20,20 @@ export function cbCalc(acts, isMkt, inp) {
   return { direct, indirect, dPer: direct / t, iPer: indirect / t, total: (direct + indirect) / t, counted, cPer: counted / t, goods: inp.goods || '' };
 }
 
+// CBAM role of the client: '' (not set), 'exporter', 'importer' or 'both'. Saved with the period; the latest period that has one is used.
+export const cbRole = () => cbLoad().role || S.periods.map((p) => sget(S.orgId, 'cbam', p.id).role).find(Boolean) || '';
+
+export function viewCbamRole() {
+  if (!S.orgs.find((o) => o.id === S.orgId)) return null;
+  return h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, h('label', {}, 'CBAM role of this client'),
+    h('select', { onchange: (e) => { const v = cbLoad(); v.role = e.target.value; cbSave(v); render(); } },
+      [['', 'Not set (supplier / exporter tools shown if CBAM is likely)'], ['exporter', 'Exporter or supplier outside the EU'], ['importer', 'EU importer (authorised CBAM declarant)'], ['both', 'Both']].map(([v, t]) => h('option', { value: v, selected: cbRole() === v }, t))))));
+}
+
 export function viewCbam() {
   const org = S.orgs.find((o) => o.id === S.orgId);
   const lv = org && regLevels(org.industry, org.id);
-  if (!lv || lv.cbam === 'N') return null;
+  const rl = cbRole(); if (!lv || rl === 'importer' || (lv.cbam === 'N' && rl !== 'exporter' && rl !== 'both')) return null;
   const inp = cbLoad();
   if (!inp.goods) { const g = { iron_steel: 'metals', aluminium: 'metals', cement_clinker: 'cement', fertilisers: 'cement' }[org.industry]; if (g) inp.goods = g; }
   const out = h('div', {});

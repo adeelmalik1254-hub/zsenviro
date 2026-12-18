@@ -41,6 +41,7 @@ export function regChecklist(key, p, acts, isMkt) {
     core[0], core[1],
     auto('Production output for the product (tonnes) entered', +cbLoad().tonnes > 0, 'Entered in the CBAM estimator; installation-level detail is still needed for a declaration.'),
     auto('Embedded emissions per tonne estimated', !!cbCalc(acts, isMkt, cbLoad()), 'Unverified estimate; precursors and installation data are not included.'),
+    auto('Installation data entered (site, products and tonnes)', (cbLoad().inst || []).some((i) => (i.products || []).some((p) => +p.tonnes > 0)), 'Entered in "CBAM installation data"; purchased precursors and verification are still needed for a declaration.'),
     manual('Third-party verification of actual emissions', 'Actual data is accepted only if verified by an accredited verifier.'),
     manual('Carbon price paid in country of origin (if claiming a deduction)', 'Must also be verified.'),
   ] });
