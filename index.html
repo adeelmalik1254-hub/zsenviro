@@ -227,7 +227,7 @@ const signIn = (email, password) => run(async () => {
   S.session = data.session; await loadOrgs();
 });
 const signUp = (email, password) => run(async () => {
-  const { data, error } = await sb.auth.signUp({ email, password });
+  const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname.replace(/index\.html$/, '') } });
   if (error) throw /database error saving new user/i.test(error.message) ? new Error('This email is not approved yet. Please register first.') : error;
   if (data.session) { S.session = data.session; await loadOrgs(); }
   else { S.authMode = 'signin'; say('Check your email for a confirmation link, then sign in. If you already have an account, just sign in.', 'ok'); }
