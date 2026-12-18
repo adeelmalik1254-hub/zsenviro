@@ -456,7 +456,7 @@ async function loadPlans() {
   let { data, error } = await sb.from('organizations').select('id,name,plan,plan_expires_at,plan_note,billing_status').order('name');
   if (error) ({ data, error } = await sb.from('organizations').select('id,name,plan,plan_expires_at,plan_note').order('name'));
   if (error) throw new Error('Run the plans SQL in Supabase first. (' + error.message + ')');
-  S.plans = data; S.portfolio = null; S.requests = null; S.plans = null; S.addingClient = false; render();
+  S.portfolio = null; S.requests = null; S.addingClient = false; S.plans = data; render();
 }
 const savePlan = (o, plan, day, note) => run(async () => {
   const { error } = await sb.rpc('set_org_plan', { p_org: o.id, p_plan: plan, p_expires: day ? new Date(day + 'T23:59:59').toISOString() : null, p_note: note || null });
