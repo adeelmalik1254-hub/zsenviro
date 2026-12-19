@@ -6,6 +6,7 @@ import { S, h } from './core.js';
 import { loadOrgData } from './data.js';
 import { viewPeriods } from './inventory.js';
 import { LEVEL, REGS, regLevels } from './regulations.js';
+import { upgradeCard } from './plans.js';
 import { regChecklist, viewRegulatory } from './regulatory.js';
 import { render } from './render.js';
 import { run } from './run.js';
@@ -44,6 +45,11 @@ export function viewRegulatoryPage() {
         h('td', {}, applies(o).map((r) => `${r.name} (${r.level})`).join('; ') || '-'),
         h('td', {}, o.id === S.orgId ? null : h('button', { onclick: () => run(async () => { S.orgId = o.id; S.periodId = null; S.regulatory = true; await loadOrgData(); }) }, 'Open')))))))));
   out.push(viewRegulatory());
-  if (S.periodId) out.push(viewCbamRole() ?? '', viewCbam() ?? '', viewCbamInst() ?? '', viewCbamImp() ?? '');
+  if (S.periodId) {
+    out.push(viewCbamRole() ?? '', viewCbam() ?? '');
+    // installation data and importer workings are included from the plan flag allow_cbam; shown unless the flag is explicitly false (administrators always see them)
+    const inst = viewCbamInst(), imp = viewCbamImp();
+    if (inst || imp) out.push(!S.plan || S.isAdmin || S.plan.limits?.allow_cbam !== false ? [inst ?? '', imp ?? ''] : upgradeCard('CBAM installation data and importer workings', 'Pro'));
+  }
   return h('div', {}, ...out);
 }
