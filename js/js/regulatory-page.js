@@ -4,9 +4,7 @@ import { viewCbamImp } from './cbam-importer.js';
 import { viewCbamInst } from './cbam-installations.js';
 import { S, h } from './core.js';
 import { loadOrgData } from './data.js';
-import { viewIfrsNarrative } from './ifrs-narrative.js';
 import { viewPeriods } from './inventory.js';
-import { viewSupplierQ } from './supplier-questionnaire.js';
 import { LEVEL, REGS, regLevels } from './regulations.js';
 import { regChecklist, viewRegulatory } from './regulatory.js';
 import { render } from './render.js';
@@ -46,6 +44,6 @@ export function viewRegulatoryPage() {
         h('td', {}, applies(o).map((r) => `${r.name} (${r.level})`).join('; ') || '-'),
         h('td', {}, o.id === S.orgId ? null : h('button', { onclick: () => run(async () => { S.orgId = o.id; S.periodId = null; S.regulatory = true; await loadOrgData(); }) }, 'Open')))))))));
   out.push(viewRegulatory());
-  if (S.periodId) out.push(viewIfrsNarrative() ?? '', viewSupplierQ() ?? '', viewCbamRole() ?? '', viewCbam() ?? '', viewCbamInst() ?? '', viewCbamImp() ?? '');
+  if (S.periodId) out.push(viewCbamRole() ?? '', viewCbam() ?? '', viewCbamInst() ?? '', viewCbamImp() ?? '');
   return h('div', {}, ...out);
 }

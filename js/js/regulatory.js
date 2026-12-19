@@ -2,10 +2,8 @@
 import { cbCalc, cbLoad } from './cbam.js';
 import { S, h } from './core.js';
 import { energyItem } from './energy.js';
-import { ifrsProgress } from './ifrs-narrative.js';
 import { HOME_NOTES, HOME_REGS, LEVEL, MARKETS, REGS, baseSet, bndGet, coGet, empGet, listedGet, mkGet, mkSave, regLevels, sizeNotes } from './regulations.js';
 import { render } from './render.js';
-import { csdddProgress } from './supplier-questionnaire.js';
 import { regNote } from './report.js';
 import { SECTOR } from './sectors.js';
 import { ssave } from './settings.js';
@@ -76,15 +74,14 @@ export function regChecklist(key, p, acts, isMkt) {
     manual('Repair, reuse and recycling information', ''),
   ] });
   if (lv.csddd !== 'N') out.push({ reg: 'csddd', items: [
-    auto('Risk review of own operations (human rights and environment) done', csdddProgress().yes('gov_risk'), 'Answered in "Supplier due-diligence questionnaire".'),
-    auto('Supplier code of conduct in place', csdddProgress().yes('pol_code'), 'Buyers may send these even below the legal threshold.'),
-    auto('Questionnaire answered', csdddProgress().answered === csdddProgress().total, `${csdddProgress().answered} of ${csdddProgress().total} standard questions answered.`),
-    auto('Grievance channel for workers', csdddProgress().yes('gr_channel'), 'Complaints received are kept in the grievance log.'),
+    manual('Human-rights and environmental risk review of own operations', 'Not tracked in this app.'),
+    manual('Supplier code of conduct and questionnaire answers ready', 'Buyers may send these even below the legal threshold.'),
+    manual('Grievance channel for workers', ''),
   ] });
   for (const hk of ['pksecp', 'issb']) if (lv[hk] !== 'N') out.push({ reg: hk, items: [
     core[0], core[1], core[2], core[3], core[4], core[6], core[7], core[8], core[9], core[10], core[11],
     auto('Scope 3 screening started', n(3) > 0, 'IFRS S2 expects Scope 3 disclosure.'),
-    auto('Climate risks, opportunities and governance statements drafted', ifrsProgress().filled === ifrsProgress().total, `${ifrsProgress().filled} of ${ifrsProgress().total} narrative sections have text (Climate disclosure narrative below).`),
+    manual('Climate risks, opportunities and governance statements', 'IFRS S2 content; not captured in this app.'),
   ] });
   return out;
 }
