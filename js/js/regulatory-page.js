@@ -1,0 +1,51 @@
+// ZSEnviro: Regulatory readiness as its own section: summary, all-clients overview, full checklist and CBAM tools
+import { viewCbam, viewCbamRole } from './cbam.js';
+import { viewCbamImp } from './cbam-importer.js';
+import { viewCbamInst } from './cbam-installations.js';
+import { S, h } from './core.js';
+import { loadOrgData } from './data.js';
+import { viewIfrsNarrative } from './ifrs-narrative.js';
+import { viewPeriods } from './inventory.js';
+import { viewSupplierQ } from './supplier-questionnaire.js';
+import { LEVEL, REGS, regLevels } from './regulations.js';
+import { regChecklist, viewRegulatory } from './regulatory.js';
+import { render } from './render.js';
+import { run } from './run.js';
+import { SECTOR } from './sectors.js';
+import { isMarket } from './util.js';
+
+const curOrg = () => S.orgs.find((o) => o.id === S.orgId);
+const groups = () => { const org = curOrg(); return org && S.periodId && regLevels(org.industry, org.id) ? regChecklist(org.industry, S.periods.find((p) => p.id === S.periodId), S.activities, isMarket) : []; };
+// automatic checks are worked out from the data; manual items are things the app does not capture
+const count = (g) => { const a = g.items.filter((i) => i.kind === 'auto'); return { done: a.filter((i) => i.ok).length, missing: a.filter((i) => !i.ok).length, manual: g.items.length - a.length }; };
+const applies = (org) => { const lv = regLevels(org.industry, org.id); return lv ? Object.keys(REGS).filter((k) => lv[k] && lv[k] !== 'N').map((k) => ({ k, name: REGS[k].name, level: LEVEL[lv[k]] })) : []; };
+
+// small card shown in the client view: one-line status and a button that opens the section
+export function viewRegulatoryLink() {
+  if (!curOrg()) return null;
+  const gs = groups(), t = gs.map(count).reduce((n, c) => ({ done: n.done + c.done, missing: n.missing + c.missing, manual: n.manual + c.manual }), { done: 0, missing: 0, manual: 0 });
+  return h('div', { class: 'card', style: 'display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center' },
+    h('strong', {}, 'Regulatory readiness'),
+    h('span', { class: 'muted' }, gs.length ? `${gs.length} regulations or buyer requests apply. Automatic checks: ${t.done} done, ${t.missing} missing; ${t.manual} manual.` : 'See which regulations and buyer requests apply to this client, and the CBAM tools.'),
+    h('button', { class: 'primary', onclick: () => { S.regulatory = true; render(); } }, 'Open'));
+}
+
+export function viewRegulatoryPage() {
+  const org = curOrg(), gs = groups(), gm = new Map(gs.map((g) => [g.reg, count(g)])), rows = org ? applies(org) : [];
+  const out = [h('div', { class: 'row', style: 'margin-bottom:12px' }, h('button', { onclick: () => { S.regulatory = false; render(); } }, 'Back to inventory'),
+    h('h2', { style: 'margin:0' }, 'Regulatory readiness' + (org ? ' - ' + org.name : ''))), viewPeriods()];
+  out.push(h('div', { class: 'card' }, h('h2', {}, 'What applies to this client'),
+    !S.periodId ? h('p', { class: 'muted', style: 'margin-top:0' }, 'Add a reporting period to run the checks. The likelihood below comes from sector and markets only.') : null,
+    rows.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Regulation or request', 'Likelihood', 'Done', 'Missing', 'Manual'].map((t, i) => h('th', { class: i > 1 ? 'n' : '' }, t)))),
+      h('tbody', {}, rows.map((r) => { const c = gm.get(r.k); return h('tr', {}, h('td', {}, r.name), h('td', {}, r.level), ...['done', 'missing', 'manual'].map((k) => h('td', { class: 'n' }, c ? c[k] : '-'))); }))))
+      : h('p', { class: 'muted' }, 'Choose a sector for this client to see which regulations apply.')));
+  if (S.orgs.length > 1) out.push(h('div', { class: 'card' }, h('h2', {}, 'All clients'),
+    h('p', { class: 'muted', style: 'margin-top:0;font-size:13px' }, 'Likelihood is based on each client\'s sector, markets and size. Open a client to see its checks.'),
+    h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Client', 'Sector', 'Regulations that apply', ''].map((t) => h('th', {}, t)))),
+      h('tbody', {}, S.orgs.map((o) => h('tr', {}, h('td', {}, o.id === S.orgId ? h('strong', {}, o.name) : o.name), h('td', { class: 'muted' }, o.industry ? SECTOR(o.industry)[1] : '-'),
+        h('td', {}, applies(o).map((r) => `${r.name} (${r.level})`).join('; ') || '-'),
+        h('td', {}, o.id === S.orgId ? null : h('button', { onclick: () => run(async () => { S.orgId = o.id; S.periodId = null; S.regulatory = true; await loadOrgData(); }) }, 'Open')))))))));
+  out.push(viewRegulatory());
+  if (S.periodId) out.push(viewIfrsNarrative() ?? '', viewSupplierQ() ?? '', viewCbamRole() ?? '', viewCbam() ?? '', viewCbamInst() ?? '', viewCbamImp() ?? '');
+  return h('div', {}, ...out);
+}
