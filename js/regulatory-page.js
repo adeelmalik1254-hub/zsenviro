@@ -11,6 +11,7 @@ import { regChecklist, viewRegulatory } from './regulatory.js';
 import { render } from './render.js';
 import { run } from './run.js';
 import { SECTOR } from './sectors.js';
+import { viewQuestionnaire } from './questionnaire.js';
 import { viewVsme } from './vsme.js';
 import { isMarket } from './util.js';
 
@@ -47,7 +48,7 @@ export function viewRegulatoryPage() {
       h('tbody', {}, mine().map((o) => h('tr', {}, h('td', {}, o.id === S.orgId ? h('strong', {}, o.name) : o.name), h('td', { class: 'muted' }, o.industry ? SECTOR(o.industry)[1] : '-'),
         h('td', {}, applies(o).map((r) => `${r.name} (${r.level})`).join('; ') || '-'),
         h('td', {}, o.id === S.orgId ? null : h('button', { onclick: () => run(async () => { S.orgId = o.id; S.periodId = null; S.regulatory = true; await loadOrgData(); }) }, 'Open')))))))));
-  out.push(viewRegulatory(), viewVsme() ?? '');
+  out.push(viewRegulatory(), viewVsme() ?? '', viewQuestionnaire() ?? '');
   if (S.periodId) {
     out.push(viewCbamRole() ?? '', viewCbam() ?? '');
     // installation data and importer workings are included from the plan flag allow_cbam; shown unless the flag is explicitly false (administrators always see them)
