@@ -11,7 +11,7 @@ import { regChecklist, viewRegulatory } from './regulatory.js';
 import { render } from './render.js';
 import { run } from './run.js';
 import { SECTOR } from './sectors.js';
-import { viewQuestionnaire } from './questionnaire.js';
+import { viewQuestionnaire } from './questionnaire-v2.js';
 import { viewVsme } from './vsme.js';
 import { isMarket } from './util.js';
 
