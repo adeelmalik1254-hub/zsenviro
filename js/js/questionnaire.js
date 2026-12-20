@@ -1,4 +1,4 @@
-// ZSEnviro: Supplier due-diligence questionnaire (labour, human rights, environment, business conduct). Answers are saved per client.
+// ZSEnviro: Supplier due-diligence questionnaire, VERSION 2 WITH FILE ATTACHMENTS (labour, human rights, environment, business conduct). Answers and files are saved per client.
 // These are typical questions buyers send to suppliers; they are not the text of any law.
 import { openEvidence } from './actions.js';
 import { S, h, sb } from './core.js';
