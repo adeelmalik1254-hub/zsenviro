@@ -7,6 +7,11 @@ import { download, isMarket, toCsv } from './util.js';
 
 // ── CBAM installation-level data (module 7): installations, products, purchased precursors, specific embedded emissions, supplier data export
 // Stored inside the existing per-period 'cbam' setting (inp.inst), so no database change is needed. Estimate only: not verified and not a CBAM declaration.
+// Verification status comes from the client's "Third-party verification" records: the latest one for this period, else one not tied to a period
+export function verStatus() {
+  const recs = S.verifRecs || [], r = recs.find((x) => x.period_id === S.periodId) || recs.find((x) => !x.period_id);
+  return r ? { rec: r, text: `Statement recorded: ${r.verifier_name} (${r.standard}${r.assurance_level ? ', ' + r.assurance_level + ' assurance' : ''})${r.verified_on ? ' ' + r.verified_on : ''}` } : { rec: null, text: 'Not verified' };
+}
 export function ciCalc(ins, acts, isMkt, goods) {
   const site = cbCalc(acts, isMkt, { tonnes: 1, goods }) || { direct: 0, indirect: 0 };
   const direct = ins.directMode === 'manual' ? +ins.direct || 0 : site.direct;
@@ -37,7 +42,7 @@ export function viewCbamInst() {
   const num = { type: 'number', step: 'any', min: '0' };
   const csvDl = () => {
     const rows = [['Installation', 'Country', 'Goods type', 'Production route', 'Monitoring method', 'CN code', 'Product', 'Tonnes produced', 'Tonnes exported to EU', 'Direct emissions of installation (tCO2e)', 'Indirect emissions of installation (tCO2e)', 'Indirect counted for CBAM (tCO2e)', 'Precursor embedded emissions (tCO2e)', 'Direct SEE (tCO2e/t)', 'Indirect SEE (tCO2e/t)', 'Precursor SEE (tCO2e/t)', 'Total SEE counted (tCO2e/t)', 'Verification status']];
-    for (const ins of inp.inst) { const r = ciCalc(ins, S.activities, isMarket, goods); const v = ins.verBy ? `Statement recorded: ${ins.verBy} ${ins.verDate || ''}` : 'Not verified';
+    for (const ins of inp.inst) { const r = ciCalc(ins, S.activities, isMarket, goods); const v = verStatus().text;
       for (const x of r.rows) rows.push([ins.name, ins.country, goods, ins.route, ins.method === 'meas' ? 'Measurement' : 'Calculation', x.p.cn, x.p.name, x.p.tonnes, x.p.eu, r.direct, r.indirect, r.counted, r.prec, x.dir, x.ind, x.pre, x.see, v].map((c) => (typeof c === 'number' ? +c.toFixed(4) : c))); }
     download(`cbam_installation_data_${(org.name || 'client').replace(/\W+/g, '_')}.csv`, toCsv(rows), 'text/csv');
   };
@@ -64,7 +69,7 @@ export function viewCbamInst() {
         btn('Add product', () => { ins.products.push({}); save(); draw(); }),
         h('p', { style: 'margin:10px 0 4px;font-size:13px', class: 'muted' }, 'Purchased precursors (inputs bought from other suppliers)'), ...rowsOf(ins.prec, [['name', 'Precursor'], ['cn', 'CN code'], ['tonnes', 'Tonnes used', num], ['see', 'Embedded emissions (tCO2e/t)', num], ['src', 'Source (supplier data / default)']], i, draw),
         btn('Add precursor', () => { ins.prec.push({}); save(); draw(); }),
-        h('div', { class: 'row', style: 'margin-top:8px' }, f(ins, 'verBy', 'Verifier (if a statement exists)'), f(ins, 'verDate', 'Verification date', { type: 'date' })), out));
+        h('p', { class: 'muted', style: 'font-size:13px;margin:8px 0 4px' }, 'Verification: ' + verStatus().text + (verStatus().rec ? '' : '. Record it under "Third-party verification" on the inventory screen; it then appears here and in the CSV.')), out));
     });
     const others = S.periods.filter((p) => p.id !== S.periodId && (sget(S.orgId, 'cbam', p.id).inst || []).length);
     kids.push(h('div', { class: 'row', style: 'margin-top:12px' }, btn('Add installation', () => { inp.inst.push({ directMode: 'site', products: [{}], prec: [] }); save(); draw(); }, 'primary'),
