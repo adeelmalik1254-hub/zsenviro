@@ -5,7 +5,7 @@ import { viewActivities, viewTotals } from './inventory.js';
 import { planAllows, upgradeCard } from './plans.js';
 import { run } from './run.js';
 import { canManage, factorOf, isMarket, period, toCsv } from './util.js';
-import { loadPeriodData } from './data.js';import { viewVerifierExtras } from './verifier-extras.js';
+import { loadPeriodData } from './data.js';
 import { viewVerifierExtras } from './verifier-extras.js';
 import { viewVerification } from './verification.js';
 
@@ -76,7 +76,7 @@ export function viewVerifier() {
       S.periods.length ? h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, h('label', {}, 'Reporting period'), sel,
         h('button', { class: 'primary', onclick: downloadPack }, 'Download evidence pack (ZIP)')) : h('p', { class: 'muted' }, 'This client has no reporting period yet.')),
     S.periodId ? [viewTotals(totalsOf()), S.totals ? null : h('p', { class: 'muted', style: 'font-size:13px' }, 'Totals are calculated from the entries below.'),
-            viewActivities(true), viewHistory()] : null,
+      viewActivities(true), viewHistory()] : null,
     viewVerifierExtras(),
     viewVerification());
 }
