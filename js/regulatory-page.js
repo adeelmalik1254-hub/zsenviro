@@ -2,7 +2,8 @@
 import { viewCbam, viewCbamRole } from './cbam.js';
 import { viewCbamImp } from './cbam-importer.js';
 import { viewCbamInst } from './cbam-installations.js';
-import { S, h } from './core.js';
+import { S, h, sb } from './core.js';
+import { COUNTRIES } from './org.js';
 import { loadOrgData } from './data.js';
 import { viewPeriods } from './inventory.js';
 import { LEVEL, REGS, regLevels } from './regulations.js';
@@ -15,7 +16,7 @@ import { viewBuyerPack } from './buyer-export.js';
 import { viewClimate } from './climate-narrative.js';
 import { viewQuestionnaire } from './questionnaire-v2.js';
 import { viewVsme } from './vsme.js';
-import { isMarket } from './util.js';
+import { canManage, isMarket } from './util.js';
 
 const curOrg = () => S.orgs.find((o) => o.id === S.orgId);
 const groups = () => { const org = curOrg(); return org && S.periodId && regLevels(org.industry, org.id) ? regChecklist(org.industry, S.periods.find((p) => p.id === S.periodId), S.activities, isMarket) : []; };
@@ -35,6 +36,24 @@ export function viewRegulatoryLink() {
     h('button', { class: 'primary', onclick: () => { S.regulatory = true; render(); } }, 'Open'));
 }
 
+
+// the client's home country decides which national disclosure rules apply (e.g. Pakistan SECP, IFRS S2 countries)
+function viewCountry() {
+  const org = curOrg(); if (!org) return '';
+  const sel = h('select', { disabled: !canManage() }, h('option', { value: '' }, 'Not set'), COUNTRIES.map(([code, label]) => h('option', { value: code, selected: code === org.country_code }, `${label} (${code})`))),
+    msg = h('span', { class: 'muted', style: 'font-size:13px' });
+  sel.onchange = async () => {
+    msg.textContent = 'Saving...';
+    const { error } = await sb.from('organizations').update({ country_code: sel.value || null }).eq('id', org.id);
+    if (error) { msg.textContent = 'Could not save: ' + error.message; sel.value = org.country_code || ''; return; }
+    org.country_code = sel.value || null; render();
+  };
+  return h('div', { class: 'card' }, h('h2', {}, 'Client country'),
+    h('p', { class: 'muted', style: 'margin-top:0;font-size:13px' }, 'The home country decides which national climate disclosure rules apply (for example Pakistan SECP or IFRS S2 countries). It is also used in reports and exports.'),
+    h('div', { class: 'row' }, sel, msg),
+    !canManage() ? h('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' }, 'Only an owner or administrator can change this.') : null);
+}
+
 export function viewRegulatoryPage() {
   const org = curOrg(), gs = groups(), gm = new Map(gs.map((g) => [g.reg, count(g)])), rows = org ? applies(org) : [];
   const out = [h('div', { class: 'row', style: 'margin-bottom:12px' }, h('button', { onclick: () => { S.regulatory = false; render(); } }, 'Back to inventory'),
@@ -50,6 +69,7 @@ export function viewRegulatoryPage() {
       h('tbody', {}, mine().map((o) => h('tr', {}, h('td', {}, o.id === S.orgId ? h('strong', {}, o.name) : o.name), h('td', { class: 'muted' }, o.industry ? SECTOR(o.industry)[1] : '-'),
         h('td', {}, applies(o).map((r) => `${r.name} (${r.level})`).join('; ') || '-'),
         h('td', {}, o.id === S.orgId ? null : h('button', { onclick: () => run(async () => { S.orgId = o.id; S.periodId = null; S.regulatory = true; await loadOrgData(); }) }, 'Open')))))))));
+  out.push(viewCountry());
   out.push(viewRegulatory(), viewVsme() ?? '', viewQuestionnaire() ?? '', viewClimate() ?? '', viewBuyerPack() ?? '');
   if (S.periodId) {
     out.push(viewCbamRole() ?? '', viewCbam() ?? '');
