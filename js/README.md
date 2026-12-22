@@ -17,6 +17,13 @@
 | `history.js`, `method.js`, `cbam.js`, `targets.js` | Change history, boundary policy, CBAM estimator, targets |
 | `verifier.js` | Module 1: invite a verifier (Pro), the read-only verifier screen, evidence pack ZIP |
 | `verification.js` | Module 2: verification status record with the signed statement (Standard and up) |
+| `regulatory-page.js` | Regulatory readiness section: what applies, VSME, questionnaire, climate narrative, buyer packs, CBAM tools |
+| `vsme.js` | VSME report data sheet (Basic Module B1 and B3), Pro and up |
+| `questionnaire-v2.js` | Supplier due-diligence questionnaire with file attachments, Pro and up |
+| `climate-narrative.js` | Climate-related disclosure narrative in the IFRS S2 structure (also for Pakistan SECP), Pro and up |
+| `buyer-export.js` | Buyer data packs: CDP-style emissions CSV and EcoVadis-style practices CSV, Pro and up |
+| `cbam-installations.js`, `cbam-importer.js` | CBAM installation data and importer workings, Pro and up |
+| `verifier-extras.js` | Read-only questionnaire and climate narrative sections shown in the verifier screen |
 | `util.js` | Small shared selectors and file helpers |
 
 New features: add a new file, import what you need from `core.js`/`data.js`, and call its view from `render.js`.
