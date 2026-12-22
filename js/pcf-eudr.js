@@ -1,5 +1,5 @@
 // ZSEnviro: product carbon footprint (ISO 14067 / PAS 2050 data) and EUDR traceability records. Neither certifies compliance or files anything.
-import { S, fmt, h } from './core.js';
+import { S, fmt, h, sb } from './core.js';
 import { regLevels } from './regulations.js';
 import { sget, ssave } from './settings.js';
 import { download, toCsv } from './util.js';
@@ -30,6 +30,29 @@ const remove = (list, i, save) => h('button', { onclick: () => { list.splice(i, 
 
 const total = (l) => (+l.qty || 0) * (+l.factor || 0) * (l.share === '' ? 1 : Math.min(100, Math.max(0, +l.share)) / 100);
 
+// database factors, loaded once; the person picks an input and only types the quantity
+let factors;
+const stageOf = (t) => (/^freight/.test(t) ? 'Transport' : /^(eol|waste)/.test(t) ? 'End of life' : 'Manufacturing');
+const nice = (t) => t.replace(/^eol_/, 'end of life: ').replace(/_/g, ' ');
+
+function picker(p, save) {
+  const el = h('select', {}, h('option', { value: '' }, 'Loading factors...'));
+  factors ||= sb.from('emission_factors').select('activity_type,unit,country_code,kg_co2e_per_unit,source,valid_year').then(({ data, error }) => { if (error) factors = null; return data || []; });
+  factors.then((all) => {
+    const country = S.orgs.find((o) => o.id === S.orgId)?.country_code;
+    const use = all.filter((x) => /^(grid_elec|diesel|natural_gas|freight|waste|eol)/.test(x.activity_type) && (!x.country_code || x.country_code === country))
+      .sort((a, b) => a.activity_type.localeCompare(b.activity_type));
+    el.replaceChildren(h('option', { value: '' }, 'Choose an input to add its factor automatically'),
+      ...use.map((x, i) => h('option', { value: i }, `${nice(x.activity_type)} (per ${x.unit}, ${x.valid_year || 'year not set'})`)));
+    el.onchange = () => {
+      const x = use[el.value]; if (!x) return;
+      p.lines.push({ stage: stageOf(x.activity_type), item: `${nice(x.activity_type)} (${x.unit})`, factor: x.kg_co2e_per_unit, source: x.source, share: '' });
+      save();
+    };
+  });
+  return h('div', { class: 'row' }, h('div', { class: 'grow' }, h('label', {}, 'Quick add'), el));
+}
+
 export function viewPcf() {
   if (!S.orgId || !S.periodId) return null;
   return card('pcf', 'Product carbon footprint (ISO 14067 / PAS 2050)',
@@ -42,7 +65,8 @@ export function viewPcf() {
           f(p, 'boundary', 'Boundary', ['Cradle-to-gate', 'Cradle-to-grave'])),
         ...p.lines.map((l, j) => h('div', { class: 'row' }, f(l, 'stage', 'Stage', STAGES), f(l, 'item', 'Input'), f(l, 'qty', 'Quantity (state unit in input)'),
           f(l, 'factor', 'kg CO2e per unit'), f(l, 'source', 'Factor source'), f(l, 'share', 'Allocation % (blank = 100)'), remove(p.lines, j, save))),
-        h('p', {}, per == null ? 'Add inputs and units produced to calculate.' : `${fmt(per, 3)} kg CO2e per ${p.unit} (total ${fmt(sum, 2)} kg). ` +
+        picker(p, save),
+        h('p', {}, per == null || p.lines.some((l) => !(+l.qty > 0) || !(+l.factor > 0)) ? 'Incomplete: enter units produced, and a quantity and factor for every input.' : `${fmt(per, 3)} kg CO2e per ${p.unit} (total ${fmt(sum, 2)} kg). ` +
           STAGES.map((s) => [s, p.lines.filter((l) => l.stage === s).reduce((n, l) => n + total(l), 0)]).filter((x) => x[1]).map(([s, x]) => `${s} ${fmt(100 * x / sum, 1)}%`).join(', ')),
         h('button', { onclick: () => { p.lines.push({ stage: STAGES[0], share: '' }); save(); } }, 'Add input'), remove(list, i, save),
         csv('product_footprint.csv', [['Product', p.name], ['Declared unit', p.unit], ['Units produced', p.units], ['Boundary', p.boundary], ['kg CO2e per unit', per ?? ''], [],
