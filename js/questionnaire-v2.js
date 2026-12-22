@@ -7,7 +7,7 @@ import { run } from './run.js';
 import { sget, ssave } from './settings.js';
 import { download, toCsv } from './util.js';
 
-const Q = [
+export const Q = [
   ['Policies', 'p1', 'Do you have a written supplier or business code of conduct?'], ['Policies', 'p2', 'Do you have a written human-rights policy?'], ['Policies', 'p3', 'Do you have a written environmental policy?'],
   ['Labour and human rights', 'l1', 'Do you confirm no child labour is used, and that you check workers\' ages at hiring?'], ['Labour and human rights', 'l2', 'Do you confirm no forced, bonded or prison labour is used?'],
   ['Labour and human rights', 'l3', 'Are all workers paid at least the legal minimum wage, on time, with written contracts?'], ['Labour and human rights', 'l4', 'Are working hours and overtime within the legal limits?'],
@@ -18,13 +18,13 @@ const Q = [
   ['Business conduct', 'b1', 'Do you have an anti-bribery and anti-corruption policy?'], ['Business conduct', 'b2', 'Have you been convicted of, or fined for, corruption or bribery in the last 5 years?'],
   ['Supply chain and complaints', 's1', 'Do you know your main subcontractors and raw-material suppliers, and tell them your standards?'], ['Supply chain and complaints', 's2', 'Do workers and others have a way to raise complaints, with no retaliation?'],
 ];
-const OPTS = [['', 'Not answered'], ['yes', 'Yes'], ['partly', 'Partly'], ['no', 'No'], ['na', 'Not applicable']];
+export const OPTS = [['', 'Not answered'], ['yes', 'Yes'], ['partly', 'Partly'], ['no', 'No'], ['na', 'Not applicable']];
 const LABEL = Object.fromEntries(OPTS);
 
 export function viewQuestionnaire() {
   const org = S.orgs.find((o) => o.id === S.orgId); if (!org) return null;
-  // shown unless the plan flag allow_questionnaire is explicitly false (administrators always see it)
-  if (S.plan && !S.isAdmin && S.plan.limits?.allow_questionnaire === false) return upgradeCard('The supplier questionnaire', 'Pro');
+  // shown unless the plan flag allow_questionnaire is explicitly false
+  if (S.plan && S.plan.limits?.allow_questionnaire === false) return upgradeCard('The supplier questionnaire', 'Pro');
   const data = sget(S.orgId, 'questionnaire', null); data.ans = data.ans || {};
   const save = () => ssave(S.orgId, 'questionnaire', null, data), sum = h('p', { style: 'margin:0 0 10px' });
   const upd = () => { const a = Q.filter(([, id]) => data.ans[id]?.a), gap = Q.filter(([, id]) => ['no', 'partly'].includes(data.ans[id]?.a)).length;

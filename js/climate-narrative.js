@@ -6,7 +6,7 @@ import { regLevels } from './regulations.js';
 import { sget, ssave } from './settings.js';
 import { download } from './util.js';
 
-const F = [
+export const F = [
   ['Governance', [['gov1', 'Board oversight', 'Which body or person oversees climate-related risks and opportunities? How often are they informed, and how are targets and performance reviewed?'],
     ['gov2', 'Management\'s role', 'Which managers are responsible, and how do they report to the board or owners?']]],
   ['Strategy', [['str1', 'Risks and opportunities', 'List the climate-related risks (physical: heat, floods, water stress; transition: carbon pricing, buyer requirements, new technology) and the opportunities you see.'],
@@ -24,8 +24,8 @@ const ALL = F.flatMap(([, q]) => q);
 export function viewClimate() {
   const org = S.orgs.find((o) => o.id === S.orgId), lv = org && regLevels(org.industry, org.id);
   if (!lv || (lv.issb === 'N' && lv.pksecp === 'N')) return null;
-  // shown unless the plan flag allow_ifrs is explicitly false (administrators always see it)
-  if (S.plan && !S.isAdmin && S.plan.limits?.allow_ifrs === false) return upgradeCard('The climate disclosure narrative', 'Pro');
+  // shown unless the plan flag allow_ifrs is explicitly false
+  if (S.plan && S.plan.limits?.allow_ifrs === false) return upgradeCard('The climate disclosure narrative', 'Pro');
   const data = sget(S.orgId, 'questionnaire', null); data.ifrs = data.ifrs || {};
   const save = () => ssave(S.orgId, 'questionnaire', null, data), sum = h('p', { style: 'margin:0 0 6px' });
   const upd = () => sum.replaceChildren(h('strong', {}, `${ALL.filter(([id]) => (data.ifrs[id] || '').trim()).length} of ${ALL.length} sections written`), '. The greenhouse-gas figures are added from the inventory when you download the draft.');
