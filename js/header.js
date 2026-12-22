@@ -16,7 +16,7 @@ export function viewHeader() {
     h('h1', {}, 'ZSEnviro - GHG Inventories for SMEs'),
     h('div', { class: 'row' },
       S.orgs.length ? h('div', {}, orgSel) : null,
-      S.orgs.length ? h('button', { onclick: () => run(loadPortfolio_open) }, 'Portfolio') : null,
+      S.orgs.length && !isVerifierOnly() ? h('button', { onclick: () => run(loadPortfolio_open) }, 'Portfolio') : null,
       S.orgId && !isVerifierOnly() ? h('button', { class: S.regulatory ? 'primary' : '', onclick: () => { S.requests = null; S.plans = null; S.portfolio = null; S.addingClient = false; S.regulatory = true; render(); } }, 'Regulatory readiness') : null,
       S.isAdmin && S.orgId ? h('button', { class: 'primary', onclick: () => { S.requests = null; S.plans = null; S.addingClient = true; render(); } }, '+ Add client') : null,
       S.isAdmin && S.orgId ? h('button', { style: 'color:var(--err)', onclick: removeClient }, 'Remove client') : null,
