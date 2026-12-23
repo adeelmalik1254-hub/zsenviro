@@ -1,10 +1,15 @@
-// ZSEnviro: management system records per facility (aspects, objectives, internal audits, corrective actions).
-// Needs the ems_aspects, ems_actions, ems_objectives and ems_audits tables.
+// ZSEnviro: management system records per facility (policy, aspects, objectives, internal audits, corrective actions, management review).
+// Needs the ems_aspects, ems_actions, ems_objectives, ems_audits,
+// ems_policies and ems_reviews tables. The database enforces approval rights and locks approved records.
 import { S, fmt, h, sb, today } from './core.js';
 
 const CONDITIONS = [['normal', 'Normal operation'], ['abnormal', 'Abnormal (start-up, maintenance)'], ['emergency', 'Emergency']];
 const SOURCES = [['audit', 'Audit'], ['incident', 'Incident'], ['inspection', 'Inspection'], ['complaint', 'Complaint'], ['observation', 'Observation']];
 const RESULTS = [['open', 'Open'], ['achieved', 'Achieved'], ['not_achieved', 'Not achieved'], ['dropped', 'Dropped']];
+const SNAPSHOT = [['deadlines_open', 'open legal deadlines'], ['deadlines_overdue', 'overdue legal deadlines'], ['aspects_significant', 'significant aspects'],
+  ['objectives_open', 'open objectives'], ['objectives_achieved', 'objectives achieved'], ['objectives_not_achieved', 'objectives not achieved'],
+  ['audits_completed', 'audits completed'], ['audits_planned', 'audits planned'], ['actions_open', 'open corrective actions'], ['actions_overdue', 'overdue corrective actions']];
+const YESNO = [['false', 'No'], ['true', 'Yes']];
 const SCORE = [1, 2, 3, 4, 5].map((n) => [String(n), String(n)]);
 
 // remembers which facility was open, per client
@@ -16,10 +21,12 @@ export function viewEmsSystem() {
   const orgId = S.orgId;
   if (!orgId) return null;
   const canWrite = ['owner', 'admin', 'member'].includes(S.roles?.get(orgId));
+  const canApprove = ['owner', 'admin'].includes(S.roles?.get(orgId));
   const body = h('div', {}, h('p', { class: 'muted' }, 'Loading…'));
   const note = h('p', { role: 'status', style: 'margin:8px 0 0' });
   const tell = (text, bad) => { note.textContent = text; note.style.color = bad ? 'var(--err)' : 'var(--ok)'; };
   let editAspect = null, editAction = null, editObjective = null, editAudit = null, findingFor = null;
+  let editPolicy = null, editReview = null;
 
   // a form that saves once, shows any database error, then redraws
   function form(fields, label, save) {
@@ -27,9 +34,10 @@ export function viewEmsSystem() {
     const boxes = fields.map(([key, text, type, value, options]) => {
       const el = options
         ? h('select', {}, options.map(([v, t]) => h('option', { value: v, selected: v === String(value ?? '') }, t)))
+        : type === 'textarea' ? h('textarea', { rows: 4, style: 'width:100%' }, value ?? '')
         : h('input', { type: type || 'text', value: value ?? '' });
       inputs[key] = el;
-      return h('div', { class: 'grow', style: 'flex-basis:220px' }, h('label', {}, text), el);
+      return h('div', { class: 'grow', style: type === 'textarea' ? 'flex-basis:100%' : 'flex-basis:220px' }, h('label', {}, text), el);
     });
     const button = h('button', { class: 'primary' }, label);
     const f = h('form', { style: 'margin-top:8px' }, h('div', { class: 'row' }, boxes), button);
@@ -57,19 +65,83 @@ export function viewEmsSystem() {
     if (!facilities.length) { body.replaceChildren(h('p', { class: 'muted' }, 'Add a facility first.')); return; }
     if (!facilities.some((f) => f.id === chosen.get(orgId))) chosen.set(orgId, facilities[0].id);
     const fid = chosen.get(orgId);
-    const [aspects, actions, objectives, audits] = await Promise.all([
+    const [aspects, actions, objectives, audits, policies, reviews] = await Promise.all([
       sb.from('ems_aspects').select('*').eq('facility_id', fid).order('created_at').then(ok),
       sb.from('ems_actions').select('*').eq('facility_id', fid).order('created_at').then(ok),
       sb.from('ems_objectives').select('*').eq('facility_id', fid).order('created_at').then(ok),
       sb.from('ems_audits').select('*').eq('facility_id', fid).order('created_at').then(ok),
+      sb.from('ems_policies').select('*').eq('facility_id', fid).order('created_at').then(ok),
+      sb.from('ems_reviews').select('*').eq('facility_id', fid).order('review_date').then(ok),
     ]);
-    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = null; tell(''); safeDraw(); } },
+    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = null; tell(''); safeDraw(); } },
       facilities.map((f) => h('option', { value: f.id, selected: f.id === fid }, f.name)));
     body.replaceChildren(h('div', { style: 'max-width:360px' }, h('label', {}, 'Facility'), pick),
-      aspectSection(fid, aspects), objectiveSection(fid, aspects, objectives),
-      auditSection(fid, audits, actions), actionSection(fid, aspects, audits, actions));
+      policySection(fid, policies), aspectSection(fid, aspects), objectiveSection(fid, aspects, objectives),
+      auditSection(fid, audits, actions), actionSection(fid, aspects, audits, actions), reviewSection(fid, reviews));
   }
   const safeDraw = () => draw().catch((x) => body.replaceChildren(h('p', { class: 'muted' }, 'Could not load the records: ' + (x.message || x))));
+
+  function policySection(fid, policies) {
+    const current = policies.find((x) => x.status === 'approved');
+    const draft = policies.find((x) => x.status === 'draft' && (!editPolicy || x.id === editPolicy));
+    const d = draft ?? {};
+    // a new version starts from the approved wording
+    const start = draft ?? (current ? { body: current.body } : {});
+    const older = policies.filter((x) => x.status === 'superseded').length;
+    return h('div', {}, h('h3', {}, 'Environmental policy'),
+      current ? h('div', {},
+        h('p', { style: 'white-space:pre-wrap' }, current.body),
+        h('p', { class: 'muted' }, [`Version ${current.version}`, `approved by ${current.approved_by} on ${current.approved_on}`,
+          current.review_date && 'review ' + current.review_date, older && `${older} earlier version(s) kept`].filter(Boolean).join(' · ')))
+        : h('p', { class: 'muted' }, 'No approved policy yet.'),
+      canWrite ? h('details', { open: !!editPolicy }, h('summary', {}, draft ? `Edit draft (version ${d.version})` : current ? 'Write a new version' : 'Write the policy'),
+        h('p', { class: 'muted', style: 'font-size:13px' }, canApprove ? 'Once approved, the wording is locked.' : 'Save a draft. An owner or admin approves it.'),
+        form([
+          ['body', 'Policy wording', 'textarea', start.body],
+          ['commits_protection', 'Commits to protecting the environment, including preventing pollution?', '', d.commits_protection ?? false, YESNO],
+          ['commits_compliance', 'Commits to meeting compliance obligations?', '', d.commits_compliance ?? false, YESNO],
+          ['commits_improvement', 'Commits to continual improvement?', '', d.commits_improvement ?? false, YESNO],
+          ['review_date', 'Next review', 'date', d.review_date],
+          ...(canApprove ? [['approved_by', 'Approved by (name and role)', '', d.approved_by], ['approved_on', 'Approval date', 'date', d.approved_on],
+            ['status', 'Save as', '', 'draft', [['draft', 'Draft'], ['approved', 'Approved']]]] : []),
+        ], 'Save policy', async (v) => {
+          if (!v.body) throw new Error('Write the policy wording.');
+          const row = { ...v };
+          for (const k of ['commits_protection', 'commits_compliance', 'commits_improvement']) row[k] = v[k] === 'true';
+          ok(d.id ? await sb.from('ems_policies').update(row).eq('id', d.id)
+            : await sb.from('ems_policies').insert({ ...row, org_id: orgId, facility_id: fid }));
+          editPolicy = null;
+        })) : null);
+  }
+
+  function reviewSection(fid, reviews) {
+    const r = reviews.find((x) => x.id === editReview) ?? {};
+    const figures = (snap) => SNAPSHOT.map(([k, t]) => `${snap?.[k] ?? 0} ${t}`).join(', ');
+    return h('div', {}, h('h3', {}, 'Management review'),
+      reviews.length ? table(['Date', 'Attendees', 'Conclusions and decisions', 'Status', ''], reviews.map((x) => h('tr', {},
+        h('td', {}, x.review_date),
+        h('td', {}, x.attendees ?? ''),
+        h('td', {}, x.conclusions ?? '', h('div', {}, x.decisions ?? ''),
+          x.snapshot ? h('div', { class: 'muted' }, 'When finalised: ' + figures(x.snapshot)) : null),
+        h('td', {}, x.status === 'final' ? 'Final' : 'Draft'),
+        h('td', {}, canWrite && x.status === 'draft' ? editButton('Update', () => { editReview = x.id; }) : null)))) : h('p', { class: 'muted' }, 'No management review recorded yet.'),
+      canWrite ? h('details', { open: !!r.id }, h('summary', {}, r.id ? 'Update review' : 'Record a management review'),
+        h('p', { class: 'muted', style: 'font-size:13px' }, 'Go through the deadlines, aspects, objectives, audits and actions above. Their counts are saved with the review when it is finalised, and it is then locked.'),
+        form([
+          ['review_date', 'Review date', 'date', r.review_date ?? today()],
+          ['attendees', 'Attendees, including top management', '', r.attendees],
+          ['changes', 'Changes in context, obligations, interested parties and risks', 'textarea', r.changes],
+          ['resources', 'Resources and communications', 'textarea', r.resources],
+          ['conclusions', 'Is the system still suitable, adequate and effective?', 'textarea', r.conclusions],
+          ['decisions', 'Decisions, actions and improvements', 'textarea', r.decisions],
+          ...(canApprove ? [['status', 'Save as', '', 'draft', [['draft', 'Draft'], ['final', 'Final']]]] : []),
+        ], 'Save review', async (v) => {
+          if (!v.review_date) throw new Error('Enter the review date.');
+          ok(r.id ? await sb.from('ems_reviews').update(v).eq('id', r.id)
+            : await sb.from('ems_reviews').insert({ ...v, org_id: orgId, facility_id: fid }));
+          editReview = null;
+        })) : null);
+  }
 
   function aspectSection(fid, aspects) {
     const a = aspects.find((x) => x.id === editAspect) ?? {};
@@ -200,6 +272,6 @@ export function viewEmsSystem() {
 
   safeDraw();
   return h('div', { class: 'card' }, h('h2', {}, 'Environmental management records'),
-    h('p', { class: 'muted', style: 'margin-top:0;font-size:13px' }, 'Aspects, objectives, internal audits and corrective actions, some of the records an ISO 14001 system needs. Using them does not by itself make a system certifiable.'),
+    h('p', { class: 'muted', style: 'margin-top:0;font-size:13px' }, 'Policy, aspects, objectives, internal audits, corrective actions and management review, some of the records an ISO 14001 system needs. Using them does not by itself make a system certifiable.'),
     body, note);
 }
