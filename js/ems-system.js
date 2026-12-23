@@ -1,9 +1,10 @@
-// ZSEnviro: management system records per facility (environmental aspects register, corrective actions).
-// Needs the ems_aspects and ems_actions tables.
+// ZSEnviro: management system records per facility (aspects, objectives, internal audits, corrective actions).
+// Needs the ems_aspects, ems_actions, ems_objectives and ems_audits tables.
 import { S, fmt, h, sb, today } from './core.js';
 
 const CONDITIONS = [['normal', 'Normal operation'], ['abnormal', 'Abnormal (start-up, maintenance)'], ['emergency', 'Emergency']];
 const SOURCES = [['audit', 'Audit'], ['incident', 'Incident'], ['inspection', 'Inspection'], ['complaint', 'Complaint'], ['observation', 'Observation']];
+const RESULTS = [['open', 'Open'], ['achieved', 'Achieved'], ['not_achieved', 'Not achieved'], ['dropped', 'Dropped']];
 const SCORE = [1, 2, 3, 4, 5].map((n) => [String(n), String(n)]);
 
 // remembers which facility was open, per client
@@ -18,7 +19,7 @@ export function viewEmsSystem() {
   const body = h('div', {}, h('p', { class: 'muted' }, 'Loading…'));
   const note = h('p', { role: 'status', style: 'margin:8px 0 0' });
   const tell = (text, bad) => { note.textContent = text; note.style.color = bad ? 'var(--err)' : 'var(--ok)'; };
-  let editAspect = null, editAction = null;
+  let editAspect = null, editAction = null, editObjective = null, editAudit = null, findingFor = null;
 
   // a form that saves once, shows any database error, then redraws
   function form(fields, label, save) {
@@ -38,7 +39,10 @@ export function viewEmsSystem() {
         await save(Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value.trim() || null])));
         await draw(); tell('Saved.');
       } catch (x) {
-        tell(x.message?.includes('closed_needs_evidence') ? 'To close, fill in the root cause, the action taken and how you checked it worked.' : x.message || String(x), true);
+        const m = x.message || String(x);
+        tell(m.includes('closed_needs_evidence') ? 'To close, fill in the root cause, the action taken and how you checked it worked.'
+          : m.includes('result_needed') ? 'To close an objective, describe the result under Progress.'
+          : m.includes('conclusion_needed') ? 'To complete an audit, fill in the completion date and conclusion.' : m, true);
       }
       button.disabled = false;
     });
@@ -53,14 +57,17 @@ export function viewEmsSystem() {
     if (!facilities.length) { body.replaceChildren(h('p', { class: 'muted' }, 'Add a facility first.')); return; }
     if (!facilities.some((f) => f.id === chosen.get(orgId))) chosen.set(orgId, facilities[0].id);
     const fid = chosen.get(orgId);
-    const [aspects, actions] = await Promise.all([
+    const [aspects, actions, objectives, audits] = await Promise.all([
       sb.from('ems_aspects').select('*').eq('facility_id', fid).order('created_at').then(ok),
       sb.from('ems_actions').select('*').eq('facility_id', fid).order('created_at').then(ok),
+      sb.from('ems_objectives').select('*').eq('facility_id', fid).order('created_at').then(ok),
+      sb.from('ems_audits').select('*').eq('facility_id', fid).order('created_at').then(ok),
     ]);
-    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = null; tell(''); safeDraw(); } },
+    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = null; tell(''); safeDraw(); } },
       facilities.map((f) => h('option', { value: f.id, selected: f.id === fid }, f.name)));
     body.replaceChildren(h('div', { style: 'max-width:360px' }, h('label', {}, 'Facility'), pick),
-      aspectSection(fid, aspects), actionSection(fid, aspects, actions));
+      aspectSection(fid, aspects), objectiveSection(fid, aspects, objectives),
+      auditSection(fid, audits, actions), actionSection(fid, aspects, audits, actions));
   }
   const safeDraw = () => draw().catch((x) => body.replaceChildren(h('p', { class: 'muted' }, 'Could not load the records: ' + (x.message || x))));
 
@@ -73,7 +80,8 @@ export function viewEmsSystem() {
         h('td', {}, x.activity, h('div', { class: 'muted' }, CONDITIONS.find((c) => c[0] === x.condition)?.[1] ?? '')),
         h('td', {}, x.aspect, h('div', { class: 'muted' }, x.impact)),
         h('td', {}, `${x.severity} × ${x.likelihood} = ${x.severity * x.likelihood}`),
-        h('td', {}, h('span', { class: 'pill' }, x.significant ? 'Yes' : 'No')),
+        h('td', {}, h('span', { class: 'pill' }, x.significant ? 'Yes' : 'No'),
+          x.legal_requirement ? h('div', { class: 'muted' }, 'Legal requirement') : null),
         h('td', {}, x.controls ?? '', h('div', { class: 'muted' }, [x.owner_name, x.review_date && 'review ' + x.review_date].filter(Boolean).join(', '))),
         h('td', {}, canWrite ? editButton('Edit', () => { editAspect = x.id; }) : null)))) : h('p', { class: 'muted' }, 'No aspects recorded yet.'),
       canWrite ? h('details', { open: !!a.id }, h('summary', {}, a.id ? 'Edit aspect' : 'Add an aspect'), form([
@@ -96,12 +104,72 @@ export function viewEmsSystem() {
       })) : null);
   }
 
-  function actionSection(fid, aspects, actions) {
+  function objectiveSection(fid, aspects, objectives) {
+    const o = objectives.find((x) => x.id === editObjective) ?? {};
+    const names = new Map(aspects.map((x) => [x.id, x.aspect]));
+    return h('div', {}, h('h3', {}, `Objectives and targets (${fmt(objectives.filter((x) => x.status === 'open').length, 0)} open)`),
+      objectives.length ? table(['Objective', 'Target', 'Due', 'Status', ''], objectives.map((x) => {
+        const late = x.status === 'open' && x.due_date && x.due_date < today();
+        return h('tr', {},
+          h('td', {}, x.objective, h('div', { class: 'muted' }, [names.get(x.aspect_id), x.owner_name].filter(Boolean).join(', '))),
+          h('td', {}, x.target, h('div', { class: 'muted' }, [x.indicator, x.progress].filter(Boolean).join(' · '))),
+          h('td', { style: late ? 'color:var(--err)' : '' }, (x.due_date ?? 'No date') + (late ? ' (overdue)' : '')),
+          h('td', {}, RESULTS.find((r) => r[0] === x.status)?.[1] ?? x.status),
+          h('td', {}, canWrite ? editButton('Update', () => { editObjective = x.id; }) : null));
+      })) : h('p', { class: 'muted' }, 'No objectives recorded yet.'),
+      canWrite ? h('details', { open: !!o.id }, h('summary', {}, o.id ? 'Update objective' : 'Add an objective'), form([
+        ['objective', 'Objective', '', o.objective],
+        ['target', 'Measurable target', '', o.target],
+        ['indicator', 'How it is measured', '', o.indicator],
+        ['aspect_id', 'Related aspect', '', o.aspect_id ?? '', [['', 'None'], ...aspects.map((x) => [x.id, x.aspect + (x.significant ? ' (significant)' : '')])]],
+        ['owner_name', 'Owner', '', o.owner_name],
+        ['due_date', 'Target date', 'date', o.due_date],
+        ['progress', 'Progress or result', '', o.progress],
+        ['status', 'Status', '', o.status ?? 'open', RESULTS],
+      ], o.id ? 'Save changes' : 'Add objective', async (v) => {
+        if (!v.objective || !v.target) throw new Error('Fill in the objective and the target.');
+        ok(o.id ? await sb.from('ems_objectives').update(v).eq('id', o.id)
+          : await sb.from('ems_objectives').insert({ ...v, org_id: orgId, facility_id: fid }));
+        editObjective = null;
+      })) : null);
+  }
+
+  function auditSection(fid, audits, actions) {
+    const a = audits.find((x) => x.id === editAudit) ?? {};
+    return h('div', {}, h('h3', {}, `Internal audits (${fmt(audits.filter((x) => x.status === 'planned').length, 0)} planned)`),
+      audits.length ? table(['Audit', 'Date', 'Conclusion', 'Findings', ''], audits.map((x) => {
+        const late = x.status === 'planned' && x.planned_date && x.planned_date < today();
+        return h('tr', {},
+          h('td', {}, x.title, h('div', { class: 'muted' }, [x.scope, x.auditor].filter(Boolean).join(', '))),
+          h('td', { style: late ? 'color:var(--err)' : '' }, x.status === 'completed' ? 'Completed ' + x.completed_date : 'Planned ' + (x.planned_date ?? '(no date)') + (late ? ' (overdue)' : '')),
+          h('td', {}, x.conclusion ?? ''),
+          h('td', {}, fmt(actions.filter((y) => y.audit_id === x.id).length, 0)),
+          h('td', {}, canWrite ? [editButton('Update', () => { editAudit = x.id; }), ' ',
+            editButton('Add finding', () => { findingFor = x.id; editAction = null; })] : null));
+      })) : h('p', { class: 'muted' }, 'No audits recorded yet.'),
+      canWrite ? h('details', { open: !!a.id }, h('summary', {}, a.id ? 'Update audit' : 'Plan an audit'), form([
+        ['title', 'Audit title', '', a.title],
+        ['scope', 'Scope', '', a.scope],
+        ['auditor', 'Auditor', '', a.auditor],
+        ['planned_date', 'Planned date', 'date', a.planned_date],
+        ['status', 'Status', '', a.status ?? 'planned', [['planned', 'Planned'], ['completed', 'Completed']]],
+        ['completed_date', 'Completion date', 'date', a.completed_date],
+        ['conclusion', 'Conclusion', '', a.conclusion],
+      ], a.id ? 'Save changes' : 'Add audit', async (v) => {
+        if (!v.title) throw new Error('Give the audit a title.');
+        ok(a.id ? await sb.from('ems_audits').update(v).eq('id', a.id)
+          : await sb.from('ems_audits').insert({ ...v, org_id: orgId, facility_id: fid }));
+        editAudit = null;
+      })) : null);
+  }
+
+  function actionSection(fid, aspects, audits, actions) {
     const a = actions.find((x) => x.id === editAction) ?? {};
     const names = new Map(aspects.map((x) => [x.id, x.aspect]));
     const sorted = [...actions].sort((x, y) => (x.status === 'closed') - (y.status === 'closed') || String(x.due_date ?? '9').localeCompare(String(y.due_date ?? '9')));
     const fields = [
-      ['source', 'Found by', '', a.source ?? 'observation', SOURCES],
+      ['source', 'Found by', '', a.source ?? (findingFor ? 'audit' : 'observation'), SOURCES],
+      ['audit_id', 'Related audit', '', a.audit_id ?? findingFor ?? '', [['', 'None'], ...audits.map((x) => [x.id, x.title])]],
       ['problem', 'What went wrong or could go wrong', '', a.problem],
       ['aspect_id', 'Related aspect', '', a.aspect_id ?? '', [['', 'None'], ...aspects.map((x) => [x.id, x.aspect])]],
       ['owner_name', 'Owner', '', a.owner_name],
@@ -119,19 +187,19 @@ export function viewEmsSystem() {
           h('td', {}, x.problem, h('div', { class: 'muted' }, [SOURCES.find((s) => s[0] === x.source)?.[1], names.get(x.aspect_id), x.owner_name].filter(Boolean).join(', '))),
           h('td', {}, x.root_cause ?? '', h('div', { class: 'muted' }, x.action_taken ?? '')),
           h('td', {}, x.status === 'closed' ? 'Closed' : 'Open'),
-          h('td', {}, canWrite ? editButton('Update', () => { editAction = x.id; }) : null));
+          h('td', {}, canWrite ? editButton('Update', () => { editAction = x.id; findingFor = null; }) : null));
       })) : h('p', { class: 'muted' }, 'No corrective actions recorded yet.'),
-      canWrite ? h('details', { open: !!a.id }, h('summary', {}, a.id ? 'Update action' : 'Add a corrective action'),
+      canWrite ? h('details', { open: !!(a.id || findingFor) }, h('summary', {}, a.id ? 'Update action' : findingFor ? 'Add an audit finding' : 'Add a corrective action'),
         form(fields, a.id ? 'Save changes' : 'Add action', async (v) => {
           if (!v.problem) throw new Error('Describe the problem.');
           ok(a.id ? await sb.from('ems_actions').update(v).eq('id', a.id)
             : await sb.from('ems_actions').insert({ ...v, org_id: orgId, facility_id: fid }));
-          editAction = null;
+          editAction = findingFor = null;
         })) : null);
   }
 
   safeDraw();
   return h('div', { class: 'card' }, h('h2', {}, 'Environmental management records'),
-    h('p', { class: 'muted', style: 'margin-top:0;font-size:13px' }, 'Aspects register and corrective actions, two of the records an ISO 14001 system needs. Using them does not by itself make a system certifiable.'),
+    h('p', { class: 'muted', style: 'margin-top:0;font-size:13px' }, 'Aspects, objectives, internal audits and corrective actions, some of the records an ISO 14001 system needs. Using them does not by itself make a system certifiable.'),
     body, note);
 }
