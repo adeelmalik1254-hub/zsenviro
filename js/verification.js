@@ -64,7 +64,7 @@ export function viewVerification() {
   const field = (t, el) => h('div', { style: 'margin-bottom:8px' }, h('label', {}, t), el);
   return h('div', { class: 'card' }, h('h2', {}, 'Third-party verification'),
     h('p', { class: 'muted', style: 'margin:0 0 8px;font-size:13px' },
-      'Record who verified this inventory, to which standard and when, and attach the signed statement. ZSEnviro only stores this record: the verification itself and any certificate come from the verifier.'),
+      'Record who verified this inventory, to which standard and when, and attach the signed statement. ZSEnviro only stores this record: the verification itself and any certificate come from the verifier. Entered by the client; not verified by ZSEnviro.'),
     S.verifRecs.length ? h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Date', 'Verifier', 'Standard', 'Level', 'Scope', 'Period', 'Statement', ''].map((c) => h('th', {}, c)))),
       h('tbody', {}, S.verifRecs.map((r) => h('tr', {},
