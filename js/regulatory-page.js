@@ -18,6 +18,7 @@ import { viewQuestionnaire } from './questionnaire-v2.js';
 import { viewVsme } from './vsme.js';
 import { viewPcf, viewEudr } from './pcf-eudr.js';
 import { viewLimits } from './limits.js';
+import { viewEmsFacility } from './ems-facility.js';
 import { canManage, isMarket } from './util.js';
 
 const curOrg = () => S.orgs.find((o) => o.id === S.orgId);
@@ -72,6 +73,7 @@ export function viewRegulatoryPage() {
         h('td', {}, applies(o).map((r) => `${r.name} (${r.level})`).join('; ') || '-'),
         h('td', {}, o.id === S.orgId ? null : h('button', { onclick: () => run(async () => { S.orgId = o.id; S.periodId = null; S.regulatory = true; await loadOrgData(); }) }, 'Open')))))))));
   out.push(viewCountry());
+  out.push(viewEmsFacility() ?? '');
   out.push(viewRegulatory(), viewVsme() ?? '', viewPcf() ?? '', viewEudr() ?? '', viewLimits() ?? '', viewQuestionnaire() ?? '', viewClimate() ?? '', viewBuyerPack() ?? '');
   if (S.periodId) {
     out.push(viewCbamRole() ?? '', viewCbam() ?? '');
