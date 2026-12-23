@@ -25,7 +25,20 @@ const QUESTIONS = [
     ['pte_single_hap_tpy', 'Potential to emit, highest single hazardous air pollutant (tons/year)'],
     ['pte_total_hap_tpy', 'Potential to emit, all hazardous air pollutants together (tons/year)']]],
 ];
-const LABEL = Object.fromEntries(QUESTIONS.flatMap(([, qs]) => qs.map(([k, t]) => [k, t])));
+// extra questions, asked only for facilities in that state
+const STATE_QUESTIONS = {
+  'US-TX': [['Texas', [
+    ['class1_month_kg', 'Class 1 industrial nonhazardous waste, highest month (kg)'],
+    ['hgb_county', 'Is the site in Brazoria, Chambers, Fort Bend, Galveston, Harris, Liberty, Montgomery or Waller County?', 'bool'],
+    ['voc_tpy', 'Actual VOC emissions (tons/year)'],
+    ['nox_tpy', 'Actual NOx emissions (tons/year)'],
+    ['pte_voc_tpy', 'Potential to emit VOC (tons/year)'],
+    ['pte_nox_tpy', 'Potential to emit NOx (tons/year)'],
+    ['lead_tpy', 'Lead emissions or potential to emit, whichever is higher (tons/year)'],
+    ['industrial_stormwater', 'Does stormwater from a permit-covered industrial activity discharge to surface water?', 'bool'],
+    ['msgp_needs_renewal', 'Is there existing TXR050000 coverage that has not been renewed yet?', 'bool']]]],
+};
+const LABEL = Object.fromEntries([...QUESTIONS, ...Object.values(STATE_QUESTIONS).flat()].flatMap(([, qs]) => qs.map(([k, t]) => [k, t])));
 const RESULT = { applies: ['Applies', 0], needs_info: ['Needs information', 1], not_applicable: ['Does not apply', 2] };
 
 // remembers which facility was open, per client
@@ -105,7 +118,7 @@ export function viewEmsFacility() {
       return h('div', { class: 'grow', style: 'flex-basis:280px' }, h('label', {}, text), el);
     };
     const button = h('button', { class: 'primary', disabled: !canWrite }, 'Save and check');
-    const form = h('form', {}, QUESTIONS.map(([title, qs]) => h('fieldset', { style: 'border:1px solid var(--line);border-radius:8px;margin:0 0 10px' },
+    const form = h('form', {}, [...QUESTIONS, ...(STATE_QUESTIONS[profile?.region_code] ?? [])].map(([title, qs]) => h('fieldset', { style: 'border:1px solid var(--line);border-radius:8px;margin:0 0 10px' },
       h('legend', {}, title), h('div', { class: 'row' }, qs.map(field)))), button);
     form.addEventListener('submit', act(button, async () => {
       // an empty answer is left out, so the rule shows "Needs information" rather than assuming zero
@@ -163,6 +176,6 @@ export function viewEmsFacility() {
 
   safeDraw();
   return h('div', { class: 'card' }, h('h2', {}, 'US facility environmental obligations'),
-    h('p', { class: 'muted', style: 'margin-top:0;font-size:13px' }, 'A first screening against US federal rules only. State and local rules are not included and can be stricter. Have a qualified person confirm the results.'),
+    h('p', { class: 'muted', style: 'margin-top:0;font-size:13px' }, 'A first screening against US federal rules, plus some Texas rules for Texas facilities. Other state and local rules are not included and can be stricter. Have a qualified person confirm the results.'),
     body, note);
 }
