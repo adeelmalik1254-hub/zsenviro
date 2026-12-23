@@ -1,4 +1,4 @@
-// ZSEnviro: US facility environmental obligations (questionnaire, screening results, deadlines).
+// ZSEnviro: US and German facility environmental obligations (questionnaire, screening results, deadlines).
 // Needs the ems_* tables. The database decides what applies (ems_assess_facility); this file collects answers and shows results.
 import { S, fmt, h, sb, today } from './core.js';
 
@@ -38,7 +38,19 @@ const STATE_QUESTIONS = {
     ['industrial_stormwater', 'Does stormwater from a permit-covered industrial activity discharge to surface water?', 'bool'],
     ['msgp_needs_renewal', 'Is there existing TXR050000 coverage that has not been renewed yet?', 'bool']]]],
 };
-const LABEL = Object.fromEntries([...QUESTIONS, ...Object.values(STATE_QUESTIONS).flat()].flatMap(([, qs]) => qs.map(([k, t]) => [k, t])));
+const COUNTRIES = { US: 'United States', DE: 'Germany' };
+const DE_QUESTIONS = [
+  ['Permit and industrial emissions', [
+    ['de_permit_installation', 'Does the site have an installation that needs a permit under the BImSchG (listed in Annex 1 of the 4. BImSchV)?', 'bool'],
+    ['de_ied_installation', 'Is any installation marked "E" (IED installation) in Annex 1 of the 4. BImSchV?', 'bool'],
+    ['de_ied_livestock', 'Is the IED installation for rearing pigs or poultry?', 'bool'],
+    ['de_declaration_exempt', 'Is the installation exempt or released from the emission declaration (11. BImSchV)?', 'bool']]],
+  ['Reporting schemes', [
+    ['de_prtr_over_threshold', 'Is the site over a PRTR reporting threshold (activity, plus releases or waste transfers)?', 'bool'],
+    ['de_ets_installation', 'Does the site have an installation in EU emissions trading (ETS 1)?', 'bool']]],
+];
+
+const LABEL = Object.fromEntries([...QUESTIONS, ...DE_QUESTIONS, ...Object.values(STATE_QUESTIONS).flat()].flatMap(([, qs]) => qs.map(([k, t]) => [k, t])));
 const RESULT = { applies: ['Applies', 0], needs_info: ['Needs information', 1], not_applicable: ['Does not apply', 2] };
 
 // remembers which facility was open, per client
@@ -63,7 +75,7 @@ export function viewEmsFacility() {
   };
 
   async function draw() {
-    const facilities = ok(await sb.from('facilities').select('id,name').eq('org_id', orgId).eq('country_code', 'US').order('name'));
+    const facilities = ok(await sb.from('facilities').select('id,name,country_code').eq('org_id', orgId).in('country_code', Object.keys(COUNTRIES)).order('name'));
     const profiles = ok(await sb.from('ems_facility_profiles').select('facility_id,region_code,attributes').eq('org_id', orgId));
     if (!facilities.some((f) => f.id === chosen.get(orgId))) chosen.set(orgId, facilities[0]?.id);
     const fid = chosen.get(orgId);
@@ -71,8 +83,8 @@ export function viewEmsFacility() {
 
     if (facilities.length) {
       const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); tell(''); safeDraw(); } },
-        facilities.map((f) => h('option', { value: f.id, selected: f.id === fid }, f.name)));
-      out.push(h('div', { style: 'max-width:360px;margin-bottom:10px' }, h('label', {}, 'US facility'), pick));
+        facilities.map((f) => h('option', { value: f.id, selected: f.id === fid }, `${f.name} (${f.country_code})`)));
+      out.push(h('div', { style: 'max-width:360px;margin-bottom:10px' }, h('label', {}, 'Facility'), pick));
     }
     if (canWrite) out.push(addForm(!facilities.length));
     else out.push(h('p', { class: 'muted' }, 'Only an owner, admin or member of this client can add facilities or change answers.'));
@@ -83,8 +95,8 @@ export function viewEmsFacility() {
         sb.from('ems_tasks').select('id,obligation_id,due_date,status').eq('org_id', orgId).order('due_date').then(ok),
       ]);
       const profile = profiles.find((p) => p.facility_id === fid);
-      out.push(questionnaire(fid, profile), results(rules, obligations, profile?.attributes ?? {}), deadlines(rules, obligations, tasks));
-    } else if (!facilities.length && !canWrite) out.push(h('p', { class: 'muted' }, 'No US facility has been added.'));
+      out.push(questionnaire(fid, facilities.find((f) => f.id === fid).country_code, profile), results(rules, obligations, profile?.attributes ?? {}), deadlines(rules, obligations, tasks));
+    } else if (!facilities.length && !canWrite) out.push(h('p', { class: 'muted' }, 'No US or German facility has been added.'));
     body.replaceChildren(...out.filter(Boolean));
   }
 
@@ -92,21 +104,27 @@ export function viewEmsFacility() {
 
   function addForm(open) {
     const name = h('input', { required: true, placeholder: 'e.g. Houston plant' });
+    const country = h('select', {}, Object.entries(COUNTRIES).map(([v, t]) => h('option', { value: v }, t)));
     const state = h('input', { required: true, placeholder: 'TX', maxlength: 2, pattern: '[A-Za-z]{2}', title: 'Two-letter state code' });
+    const stateBox = h('div', { style: 'width:90px' }, h('label', {}, 'State'), state);
+    // only US facilities have a state
+    country.addEventListener('change', () => { const us = country.value === 'US'; stateBox.hidden = !us; state.disabled = !us; });
     const button = h('button', { class: 'primary' }, 'Add facility');
     const form = h('form', { class: 'row', style: 'margin-top:8px' },
       h('div', { class: 'grow' }, h('label', {}, 'Facility name'), name),
-      h('div', { style: 'width:90px' }, h('label', {}, 'State'), state), button);
+      h('div', { style: 'width:160px' }, h('label', {}, 'Country'), country), stateBox, button);
     form.addEventListener('submit', act(button, async () => {
-      const row = ok(await sb.from('facilities').insert({ org_id: orgId, name: name.value.trim(), country_code: 'US' }).select('id').single());
-      ok(await sb.from('ems_facility_profiles').insert({ facility_id: row.id, org_id: orgId, region_code: 'US-' + state.value.trim().toUpperCase() }));
+      const code = country.value;
+      const row = ok(await sb.from('facilities').insert({ org_id: orgId, name: name.value.trim(), country_code: code }).select('id').single());
+      const region = code === 'US' ? 'US-' + state.value.trim().toUpperCase() : null;
+      ok(await sb.from('ems_facility_profiles').insert({ facility_id: row.id, org_id: orgId, region_code: region }));
       chosen.set(orgId, row.id);
       await draw();
     }));
-    return h('details', { open, style: 'margin-bottom:12px' }, h('summary', {}, 'Add a US facility'), form);
+    return h('details', { open, style: 'margin-bottom:12px' }, h('summary', {}, 'Add a facility'), form);
   }
 
-  function questionnaire(fid, profile) {
+  function questionnaire(fid, country, profile) {
     const saved = profile?.attributes ?? {};
     const inputs = new Map();
     const field = ([key, text, type]) => {
@@ -118,7 +136,7 @@ export function viewEmsFacility() {
       return h('div', { class: 'grow', style: 'flex-basis:280px' }, h('label', {}, text), el);
     };
     const button = h('button', { class: 'primary', disabled: !canWrite }, 'Save and check');
-    const form = h('form', {}, [...QUESTIONS, ...(STATE_QUESTIONS[profile?.region_code] ?? [])].map(([title, qs]) => h('fieldset', { style: 'border:1px solid var(--line);border-radius:8px;margin:0 0 10px' },
+    const form = h('form', {}, (country === 'DE' ? DE_QUESTIONS : [...QUESTIONS, ...(STATE_QUESTIONS[profile?.region_code] ?? [])]).map(([title, qs]) => h('fieldset', { style: 'border:1px solid var(--line);border-radius:8px;margin:0 0 10px' },
       h('legend', {}, title), h('div', { class: 'row' }, qs.map(field)))), button);
     form.addEventListener('submit', act(button, async () => {
       // an empty answer is left out, so the rule shows "Needs information" rather than assuming zero
@@ -175,7 +193,7 @@ export function viewEmsFacility() {
   }
 
   safeDraw();
-  return h('div', { class: 'card' }, h('h2', {}, 'US facility environmental obligations'),
-    h('p', { class: 'muted', style: 'margin-top:0;font-size:13px' }, 'A first screening against US federal rules, plus some Texas rules for Texas facilities. Other state and local rules are not included and can be stricter. Have a qualified person confirm the results.'),
+  return h('div', { class: 'card' }, h('h2', {}, 'Facility environmental obligations'),
+    h('p', { class: 'muted', style: 'margin-top:0;font-size:13px' }, 'A first screening against US federal rules, some Texas rules, and German industrial emissions and reporting rules. Other state and local rules are not included and can be stricter. Have a qualified person confirm the results.'),
     body, note);
 }
