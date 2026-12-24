@@ -3,6 +3,7 @@
 // ems_policies and ems_reviews tables. The database enforces approval rights and locks approved records.
 import { S, fmt, h, sb, today } from './core.js';
 import { facilityReport } from './facility-report.js';
+import { NOT_TRACKED, isoStatus } from './ems-status.js';
 
 const CONDITIONS = [['normal', 'Normal operation'], ['abnormal', 'Abnormal (start-up, maintenance)'], ['emergency', 'Emergency']];
 const SOURCES = [['audit', 'Audit'], ['incident', 'Incident'], ['inspection', 'Inspection'], ['complaint', 'Complaint'], ['observation', 'Observation']];
@@ -91,16 +92,36 @@ export function viewEmsSystem() {
     const extra = (t) => sb.from(t).select('*').eq('facility_id', fid).order('created_at').then(ok).catch(() => null);
     const [training, drills] = await Promise.all([extra('ems_training'), extra('ems_emergencies')]);
     const [scopes, context, risks] = await Promise.all([extra('ems_scope'), extra('ems_context'), extra('ems_risks')]);
+    // legal screening results and deadlines, for the status card
+    const obligations = await sb.from('ems_obligations').select('id,result').eq('facility_id', fid).then(ok).catch(() => null);
+    const tasks = !obligations ? null : !obligations.length ? []
+      : await sb.from('ems_tasks').select('status,due_date').in('obligation_id', obligations.map((x) => x.id)).then(ok).catch(() => null);
+    const status = isoStatus({ scopes, context, policies, aspects, obligations, tasks, risks, objectives, training, drills, audits, reviews, actions }, today());
+    // gives a section an id so the status card can jump to it
+    const at = (key, el) => { el.id = `ems-${key}`; return el; };
     const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editContext = editRisk = null; tell(''); safeDraw(); } },
       facilities.map((f) => h('option', { value: f.id, selected: f.id === fid }, f.name)));
     body.replaceChildren(h('div', { class: 'row' }, h('div', { style: 'width:360px;max-width:100%' }, h('label', {}, 'Facility'), pick),
       h('button', { onclick: () => facilityReport(fid).catch((x) => tell('Could not make the report: ' + (x.message || x), true)) }, 'Open facility report')),
-      ...(scopes && context && risks ? [scopeSection(fid, scopes[0]), contextSection(fid, context)]
+      statusCard(status),
+      ...(scopes && context && risks ? [at('scope', scopeSection(fid, scopes[0])), at('context', contextSection(fid, context))]
         : [h('p', { class: 'muted' }, 'Scope, context and risk records could not be loaded. Check that their database migration has been run.')]),
-      policySection(fid, policies), aspectSection(fid, aspects), ...(risks ? [riskSection(fid, risks)] : []), objectiveSection(fid, aspects, objectives),
-      auditSection(fid, audits, actions), actionSection(fid, aspects, audits, actions), ...(training && drills ? [trainingSection(fid, training), drillSection(fid, drills)]
+      at('policy', policySection(fid, policies)), at('aspects', aspectSection(fid, aspects)), ...(risks ? [at('risks', riskSection(fid, risks))] : []), at('objectives', objectiveSection(fid, aspects, objectives)),
+      at('audits', auditSection(fid, audits, actions)), at('actions', actionSection(fid, aspects, audits, actions)), ...(training && drills ? [at('training', trainingSection(fid, training)), at('emergencies', drillSection(fid, drills))]
         : [h('p', { class: 'muted' }, 'Training and emergency records could not be loaded. Check that their database migration has been run.')]),
-      reviewSection(fid, reviews));
+      at('reviews', reviewSection(fid, reviews)));
+  }
+  function statusCard(lines) {
+    const mark = { done: ['Done', 'var(--ok)'], started: ['Started', 'var(--s3)'], missing: ['Missing', 'var(--err)'], unknown: ['Unknown', 'var(--muted)'] };
+    const count = (s) => lines.filter((x) => x.state === s).length;
+    return h('div', {}, h('h3', {}, 'ISO 14001 status'),
+      h('p', {}, `${count('done')} done, ${count('started')} started, ${count('missing')} missing` + (count('unknown') ? `, ${count('unknown')} unknown` : '')),
+      table(['Requirement', 'Status', 'What the records show', ''], lines.map((x) => h('tr', {},
+        h('td', {}, x.title),
+        h('td', { style: `color:${mark[x.state][1]};font-weight:600` }, mark[x.state][0]),
+        h('td', {}, x.note),
+        h('td', {}, x.target ? h('button', { class: 'link', onclick: () => document.getElementById(`ems-${x.target}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, 'go') : null)))),
+      h('p', { class: 'muted', style: 'font-size:12px' }, `Not tracked in the app: ${NOT_TRACKED.join(', ')}. This card shows record progress only. It is not an audit or certification result.`));
   }
   const safeDraw = () => draw().catch((x) => body.replaceChildren(h('p', { class: 'muted' }, 'Could not load the records: ' + (x.message || x))));
 

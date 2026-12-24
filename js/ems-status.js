@@ -1,0 +1,100 @@
+// ZSEnviro: ISO 14001 status worked out from the facility's records (pure logic). Progress only, not an audit result.
+// Each line is { title, state: 'done' | 'started' | 'missing' | 'unknown', note, target }.
+const line = (title, state, note, target) => ({ title, state, note, target });
+const yearBefore = (d) => `${+d.slice(0, 4) - 1}${d.slice(4)}`;
+
+export function isoStatus(r, todayStr) {
+  const recent = (d) => !!d && d <= todayStr && d >= yearBefore(todayStr);
+  // a table that could not be loaded is reported, never counted as empty
+  const check = (title, target, rows, fn) => (rows ? line(title, ...fn(rows), target) : line(title, 'unknown', 'Could not load these records.', target));
+  const out = [];
+
+  out.push(check('Scope', 'scope', r.scopes, (x) => (x[0]?.scope ? ['done', 'Recorded.'] : ['missing', 'Write the scope.'])));
+
+  out.push(check('Context and interested parties', 'context', r.context, (x) => {
+    const need = [['internal', 'an internal issue'], ['external', 'an external issue'], ['party', 'an interested party']]
+      .filter(([k]) => !x.some((c) => c.kind === k)).map((n) => n[1]);
+    return !need.length ? ['done', `${x.length} recorded.`] : [x.length ? 'started' : 'missing', `Add ${need.join(', ')}.`];
+  }));
+
+  out.push(check('Environmental policy', 'policy', r.policies, (x) => {
+    const p = x.find((v) => v.status === 'approved');
+    if (!p) return x.length ? ['started', 'Draft not yet approved.'] : ['missing', 'Write and approve a policy.'];
+    if (!(p.commits_protection && p.commits_compliance && p.commits_improvement)) return ['started', 'The approved policy does not confirm all three commitments.'];
+    if (p.review_date && p.review_date < todayStr) return ['started', 'Policy review is overdue.'];
+    return ['done', `Version ${p.version} approved.`];
+  }));
+
+  out.push(check('Environmental aspects', 'aspects', r.aspects, (x) => {
+    if (!x.length) return ['missing', 'Record your activities and their aspects.'];
+    const gaps = [];
+    if (x.length < 2) gaps.push('only one is recorded');
+    if (!x.some((a) => a.condition && a.condition !== 'normal')) gaps.push('no abnormal or emergency condition');
+    const bare = x.filter((a) => a.significant && !a.controls).length;
+    if (bare) gaps.push(`${bare} significant without controls`);
+    return gaps.length ? ['started', `Check: ${gaps.join('; ')}.`] : ['done', `${x.length} recorded.`];
+  }));
+
+  out.push(r.obligations && r.tasks
+    ? line('Compliance obligations', ...(() => {
+      if (!r.obligations.length) return ['missing', 'Screen the facility in the compliance section.'];
+      const late = r.tasks.filter((t) => t.status !== 'done' && t.due_date < todayStr).length;
+      const applies = r.obligations.filter((o) => o.result === 'applies').length;
+      return late ? ['started', `${late} overdue deadline(s).`] : ['done', `${applies} rules apply. Confirm the screening is current.`];
+    })())
+    : line('Compliance obligations', 'unknown', 'Could not load these records.'));
+
+  out.push(check('Evaluation of compliance', null, r.tasks, (x) => {
+    const done = x.filter((t) => t.status === 'done').length;
+    return done ? ['started', `${done} of ${x.length} deadlines marked done. Record your evaluation separately.`]
+      : ['missing', 'No deadline completed yet, and no evaluation is recorded in the app.'];
+  }));
+
+  out.push(check('Risks and opportunities', 'risks', r.risks, (x) => (x.length ? ['done', `${x.length} recorded.`] : ['missing', 'Add at least one with a planned action.'])));
+
+  out.push(check('Objectives and targets', 'objectives', r.objectives, (x) => {
+    if (!x.length) return ['missing', 'Add a measurable objective.'];
+    const full = x.some((o) => ['open', 'achieved'].includes(o.status) && o.target && o.owner_name && o.due_date);
+    return full ? ['done', `${x.length} recorded.`] : ['started', 'Give an open objective a target, owner and date.'];
+  }));
+
+  out.push(check('Training and competence', 'training', r.training, (x) => {
+    if (!x.length) return ['missing', 'Add training records.'];
+    const open = x.filter((t) => !t.completed_on || (t.renewal_due && t.renewal_due < todayStr)).length;
+    return open ? ['started', `${open} not completed or due for renewal.`] : ['done', `${x.length} recorded.`];
+  }));
+
+  out.push(check('Emergency preparedness', 'emergencies', r.drills, (x) => {
+    if (!x.length) return ['missing', 'Add emergency scenarios and responses.'];
+    const open = x.filter((d) => !d.last_drill_on || (d.next_drill_due && d.next_drill_due < todayStr)).length;
+    return open ? ['started', `${open} without a current drill.`] : ['done', `${x.length} scenario(s) drilled.`];
+  }));
+
+  const audited = r.audits?.filter((a) => a.status === 'completed' && recent(a.completed_date)).map((a) => a.completed_date).sort().pop();
+  out.push(check('Internal audit', 'audits', r.audits, (x) => {
+    if (x.some((a) => a.status === 'planned' && a.completed_date)) return ['started', 'A planned audit has a completion date. Correct it.'];
+    if (audited) return ['done', `Completed ${audited}.`];
+    return x.length ? ['started', 'No audit completed in the last 12 months.'] : ['missing', 'Plan an internal audit.'];
+  }));
+
+  out.push(check('Management review', 'reviews', r.reviews, (x) => {
+    const last = x.filter((v) => v.status === 'final' && recent(v.review_date)).map((v) => v.review_date).sort().pop();
+    if (!last) return x.length ? ['started', 'No final review in the last 12 months.'] : ['missing', 'Hold and record a review.'];
+    if (!audited || last < audited) return ['started', 'Hold a review that covers a completed internal audit.'];
+    return ['done', `Final review ${last}.`];
+  }));
+
+  out.push(check('Corrective actions', 'actions', r.actions, (x) => {
+    const open = x.filter((a) => a.status !== 'closed');
+    if (open.length) {
+      const late = open.filter((a) => a.due_date && a.due_date < todayStr).length;
+      return ['started', `${open.length} open${late ? `, ${late} overdue` : ''}.`];
+    }
+    return x.length ? ['done', 'All closed.'] : ['missing', 'None recorded yet. Record any problem you find.'];
+  }));
+
+  return out;
+}
+
+// parts of the standard the app has no records for
+export const NOT_TRACKED = ['roles and responsibilities', 'awareness', 'communication', 'document control', 'operational control procedures', 'planning of changes'];
