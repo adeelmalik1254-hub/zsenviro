@@ -6,6 +6,7 @@ import { viewHistory } from './history.js';
 import { viewImport } from './import.js';
 import { viewActivities, viewBreakdown, viewEntryForm, viewPeriods, viewTotals } from './inventory.js';
 import { viewMethod } from './method.js';
+import { viewDataIssues } from './data-checks-view.js';
 import { viewCreateOrg } from './org.js';
 import { viewPlanBar, viewPlans } from './plans.js';
 import { viewPortfolio } from './portfolio.js';
@@ -49,5 +50,5 @@ export function render() {
   if (S.regulatory) { app.append(viewRegulatoryPage()); return; }
   app.append(viewPlanBar() ?? '', viewPeriods());
   if (!S.periodId) { app.append(viewRegulatoryLink() ?? '', h('p', { class: 'muted' }, 'Add a reporting period to start recording data.')); return; }
-  app.append(viewRegulatoryLink() ?? '', viewTotals(), viewBreakdown(), viewEntryForm(), viewImport(), viewActivities(), viewHistory(), viewMethod() ?? '', viewTargets() ?? '', viewVerifierAccess() ?? '', viewVerification() ?? '', viewReport());
+  app.append(viewRegulatoryLink() ?? '', viewTotals(), viewBreakdown(), viewDataIssues() ?? '', viewEntryForm(), viewImport(), viewActivities(), viewHistory(), viewMethod() ?? '', viewTargets() ?? '', viewVerifierAccess() ?? '', viewVerification() ?? '', viewReport());
 }

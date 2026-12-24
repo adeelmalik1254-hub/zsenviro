@@ -93,7 +93,7 @@ export function viewEntryForm() {
     [['', 'Data quality (optional)'], [1, '1 - measured / metered'], [2, '2 - from bills / invoices'], [3, '3 - calculated'], [4, '4 - estimated'], [5, '5 - rough guess']]
       .map(([v, t]) => h('option', { value: v, selected: String(F.quality) === String(v) }, t)));
 
-  return h('div', { class: 'card' },
+  return h('div', { class: 'card', id: 'entry-form' },
     h('h2', {}, 'Add activity data'),
     locked ? h('p', { class: 'muted' }, 'This period is locked.') :
     h('form', { onsubmit: (e) => { e.preventDefault(); addActivity(); } },
@@ -119,7 +119,7 @@ export function viewActivities(readOnly = false) {
       h('thead', {}, h('tr', {}, ['Date', 'Description', 'Scope', 'Quantity', 'Factor', 'kg CO2e', 'GWP', 'Evidence', ''].map((c, i) => h('th', { class: i >= 3 && i <= 5 ? 'n' : '' }, c)))),
       h('tbody', {}, S.activities.map((a) => {
         const f = S.factors.find((x) => x.id === a.factor_id);
-        return h('tr', {},
+        return h('tr', { id: `entry-${a.id}` },
           h('td', {}, a.activity_date ?? ''),
           h('td', {}, a.description || (f ? f.activity_type.replaceAll('_', ' ') : '')),
           h('td', {}, `S${a.scope}${a.scope3_category ? '.' + a.scope3_category : ''}`),

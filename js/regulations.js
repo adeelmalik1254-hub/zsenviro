@@ -42,7 +42,7 @@ export const REGS = {
   },
   eudr: {
     name: 'EU Deforestation Regulation (EUDR) - wood, rubber, cattle, soy, palm oil, cocoa, coffee and derived products',
-    status: 'Applies from 30 December 2026 to large and medium operators and from 30 June 2027 to micro and small operators. EU buyers must show their products are deforestation-free (land cleared after 31 December 2020), legally produced and traceable to plot geolocation. Scope of derived products such as leather was being revised in 2026, so confirm the final list. Checked 17 Dec 2026; verify before advising.',
+    status: 'Applies from 30 December 2026 to large and medium operators and from 30 June 2027 to micro and small operators. Exception: micro and small operators already covered by the EU Timber Regulation (wood) also start on 30 December 2026. EU buyers must show their products are deforestation-free (land cleared after 31 December 2020), legally produced and traceable to plot geolocation. Scope of derived products such as leather was being revised in 2026, so confirm the final list. Checked 25 Dec 2026; verify before advising.',
     meaning: 'The obligation sits with EU operators and traders, who will pass requests down to suppliers for commodity origin, plot coordinates and legality evidence. This is separate from carbon reporting.',
   },
   issb: {
