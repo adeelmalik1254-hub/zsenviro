@@ -3,6 +3,7 @@
 // ems_policies and ems_reviews tables. The database enforces approval rights and locks approved records.
 import { S, fmt, h, sb, today } from './core.js';
 import { facilityReport } from './facility-report.js';
+import { READY } from './ems-library.js';
 import { NOT_TRACKED, isoStatus } from './ems-status.js';
 
 const CONDITIONS = [['normal', 'Normal operation'], ['abnormal', 'Abnormal (start-up, maintenance)'], ['emergency', 'Emergency']];
@@ -31,7 +32,7 @@ export function viewEmsSystem() {
   let editPolicy = null, editReview = null, editTraining = null, editDrill = null, editContext = null, editRisk = null;
 
   // a form that saves once, shows any database error, then redraws
-  function form(fields, label, save) {
+  function form(fields, label, save, ready) {
     const inputs = {};
     const boxes = fields.map(([key, text, type, value, options]) => {
       const el = options
@@ -43,6 +44,13 @@ export function viewEmsSystem() {
     });
     const button = h('button', { class: 'primary' }, label);
     const f = h('form', { style: 'margin-top:8px' }, h('div', { class: 'row' }, boxes), button);
+    if (ready) {
+      const pickReady = h('select', { onchange: () => {
+        const chosenOne = ready[pickReady.value]?.[1];
+        if (chosenOne) for (const [k, v] of Object.entries(chosenOne)) if (inputs[k]) inputs[k].value = v;
+      } }, h('option', { value: '' }, 'Choose a ready option, or type your own'), ready.map(([name], i) => h('option', { value: String(i) }, name)));
+      f.prepend(h('div', { style: 'margin-bottom:10px' }, h('label', {}, 'Ready options (check the wording before saving)'), pickReady));
+    }
     f.addEventListener('submit', async (e) => {
       e.preventDefault(); button.disabled = true; tell('');
       try {
@@ -166,7 +174,7 @@ export function viewEmsSystem() {
           ok(d.id ? await sb.from('ems_policies').update(row).eq('id', d.id)
             : await sb.from('ems_policies').insert({ ...row, org_id: orgId, facility_id: fid }));
           editPolicy = null;
-        })) : null);
+        }, READY.policy)) : null);
   }
 
   // one list with its add and update form; fields are [column, label, input type]
@@ -184,7 +192,7 @@ export function viewEmsSystem() {
           ok(row.id ? await sb.from(table_).update(v).eq('id', row.id)
             : await sb.from(table_).insert({ ...v, org_id: orgId, facility_id: fid }));
           editTraining = editDrill = editContext = editRisk = null;
-        })) : null);
+        }, row.id ? null : READY[table_])) : null);
   }
   const dueCell = (date) => h('td', { style: date && date < today() ? 'color:var(--err)' : '' }, date ? date + (date < today() ? ' (overdue)' : '') : 'No date');
   const two = (main, sub) => h('td', {}, main ?? '', h('div', { class: 'muted' }, sub ?? ''));
@@ -214,7 +222,7 @@ export function viewEmsSystem() {
         if (!v.scope) throw new Error('Write the scope.');
         ok(s.id ? await sb.from('ems_scope').update(v).eq('id', s.id)
           : await sb.from('ems_scope').insert({ ...v, org_id: orgId, facility_id: fid }));
-      })) : null);
+      }, READY.scope)) : null);
   }
   const KINDS = [['internal', 'Internal issue'], ['external', 'External issue'], ['party', 'Interested party']];
   const contextSection = (fid, rows) => register({ fid, rows, name: 'issue or interested party', title: 'Context and interested parties', table_: 'ems_context',
@@ -258,7 +266,7 @@ export function viewEmsSystem() {
           ok(r.id ? await sb.from('ems_reviews').update(v).eq('id', r.id)
             : await sb.from('ems_reviews').insert({ ...v, org_id: orgId, facility_id: fid }));
           editReview = null;
-        })) : null);
+        }, r.id ? null : READY.ems_reviews)) : null);
   }
 
   function aspectSection(fid, aspects) {
@@ -291,7 +299,7 @@ export function viewEmsSystem() {
         ok(a.id ? await sb.from('ems_aspects').update(row).eq('id', a.id)
           : await sb.from('ems_aspects').insert({ ...row, org_id: orgId, facility_id: fid }));
         editAspect = null;
-      })) : null);
+      }, a.id ? null : READY.aspects)) : null);
   }
 
   function objectiveSection(fid, aspects, objectives) {
@@ -321,7 +329,7 @@ export function viewEmsSystem() {
         ok(o.id ? await sb.from('ems_objectives').update(v).eq('id', o.id)
           : await sb.from('ems_objectives').insert({ ...v, org_id: orgId, facility_id: fid }));
         editObjective = null;
-      })) : null);
+      }, o.id ? null : READY.objectives)) : null);
   }
 
   function auditSection(fid, audits, actions) {
@@ -350,7 +358,7 @@ export function viewEmsSystem() {
         ok(a.id ? await sb.from('ems_audits').update(v).eq('id', a.id)
           : await sb.from('ems_audits').insert({ ...v, org_id: orgId, facility_id: fid }));
         editAudit = null;
-      })) : null);
+      }, a.id ? null : READY.ems_audits)) : null);
   }
 
   function actionSection(fid, aspects, audits, actions) {
@@ -385,7 +393,7 @@ export function viewEmsSystem() {
           ok(a.id ? await sb.from('ems_actions').update(v).eq('id', a.id)
             : await sb.from('ems_actions').insert({ ...v, org_id: orgId, facility_id: fid }));
           editAction = findingFor = null;
-        })) : null);
+        }, a.id ? null : READY.actions)) : null);
   }
 
   safeDraw();
