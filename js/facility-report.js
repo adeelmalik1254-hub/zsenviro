@@ -29,6 +29,9 @@ export async function facilityReport(fid) {
       sb.from('ems_facility_profiles').select('region_code').eq('facility_id', fid).then(ok),
       of('ems_policies'), of('ems_aspects'), of('ems_objectives'), of('ems_audits'), of('ems_actions'), of('ems_reviews'),
     ]);
+    // null means the table could not be read, which the report says instead of "nothing recorded"
+    const [training, drills] = await Promise.all(['ems_training', 'ems_emergencies'].map((t) => of(t).catch(() => null)));
+    const unread = '<p>These records could not be loaded.</p>';
     const rule = new Map(rules.map((r) => [r.id, r]));
     const ob = new Map(obligations.map((o) => [o.id, o]));
     const due = tasks.filter((t) => { const o = ob.get(t.obligation_id); return o && (t.status === 'done' || (t.status === 'open' && o.result === 'applies')); });
@@ -56,6 +59,10 @@ ${section('Internal audits', table(['Audit', 'Auditor', 'Date', 'Status', 'Concl
   audits.map((x) => [join(x.title, x.scope), x.auditor, x.status === 'completed' ? x.completed_date : late(x.planned_date, true), word(x.status), x.conclusion])))}
 ${section('Corrective actions', table(['Problem', 'Root cause', 'Action taken', 'How it was checked', 'Due', 'Status'],
   actions.map((x) => [x.problem, x.root_cause, x.action_taken, x.effectiveness, late(x.due_date, x.status === 'open'), word(x.status)])))}
+${section('Training and competence', training ? table(['Person', 'Competence', 'Training', 'Completed', 'Renewal due', 'How checked'],
+  training.map((x) => [join(x.person, x.job_role), x.competence, x.training, x.completed_on, late(x.renewal_due, true), x.checked_how])) : unread)}
+${section('Emergency preparedness', drills ? table(['Scenario', 'Response', 'Responsible', 'Last drill', 'Result', 'Next drill'],
+  drills.map((x) => [x.scenario, x.response, x.owner_name, x.last_drill_on, x.drill_result, late(x.next_drill_due, true)])) : unread)}
 ${section('Management reviews', table(['Date', 'Attendees', 'Conclusions', 'Decisions', 'Status'],
   reviews.map((x) => [x.review_date, x.attendees, x.conclusions, x.decisions, word(x.status)])))}
 </body></html>`;

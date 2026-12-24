@@ -27,7 +27,7 @@ export function viewEmsSystem() {
   const note = h('p', { role: 'status', style: 'margin:8px 0 0' });
   const tell = (text, bad) => { note.textContent = text; note.style.color = bad ? 'var(--err)' : 'var(--ok)'; };
   let editAspect = null, editAction = null, editObjective = null, editAudit = null, findingFor = null;
-  let editPolicy = null, editReview = null;
+  let editPolicy = null, editReview = null, editTraining = null, editDrill = null;
 
   // a form that saves once, shows any database error, then redraws
   function form(fields, label, save) {
@@ -74,12 +74,17 @@ export function viewEmsSystem() {
       sb.from('ems_policies').select('*').eq('facility_id', fid).order('created_at').then(ok),
       sb.from('ems_reviews').select('*').eq('facility_id', fid).order('review_date').then(ok),
     ]);
-    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = null; tell(''); safeDraw(); } },
+    // loaded apart, so the other records still show before the new tables exist
+    const extra = (t) => sb.from(t).select('*').eq('facility_id', fid).order('created_at').then(ok).catch(() => null);
+    const [training, drills] = await Promise.all([extra('ems_training'), extra('ems_emergencies')]);
+    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = null; tell(''); safeDraw(); } },
       facilities.map((f) => h('option', { value: f.id, selected: f.id === fid }, f.name)));
     body.replaceChildren(h('div', { class: 'row' }, h('div', { style: 'width:360px;max-width:100%' }, h('label', {}, 'Facility'), pick),
       h('button', { onclick: () => facilityReport(fid).catch((x) => tell('Could not make the report: ' + (x.message || x), true)) }, 'Open facility report')),
       policySection(fid, policies), aspectSection(fid, aspects), objectiveSection(fid, aspects, objectives),
-      auditSection(fid, audits, actions), actionSection(fid, aspects, audits, actions), reviewSection(fid, reviews));
+      auditSection(fid, audits, actions), actionSection(fid, aspects, audits, actions), ...(training && drills ? [trainingSection(fid, training), drillSection(fid, drills)]
+        : [h('p', { class: 'muted' }, 'Training and emergency records could not be loaded. Check that their database migration has been run.')]),
+      reviewSection(fid, reviews));
   }
   const safeDraw = () => draw().catch((x) => body.replaceChildren(h('p', { class: 'muted' }, 'Could not load the records: ' + (x.message || x))));
 
@@ -125,6 +130,40 @@ export function viewEmsSystem() {
           editPolicy = null;
         })) : null);
   }
+
+  // one list with its add and update form; fields are [column, label, input type]
+  function register({ fid, name, title, table_, rows, row, fields, required, heads, cells, pick }) {
+    return h('div', {}, h('h3', {}, title),
+      rows.length ? table([...heads, ''], rows.map((x) => h('tr', {}, cells(x),
+        h('td', {}, canWrite ? editButton('Update', () => pick(x.id)) : null)))) : h('p', { class: 'muted' }, 'Nothing recorded yet.'),
+      canWrite ? h('details', { open: !!row.id }, h('summary', {}, (row.id ? 'Update ' : 'Add ') + name),
+        form(fields.map(([k, t, type]) => [k, t, type, row[k]]), 'Save', async (v) => {
+          if (required.some((k) => !v[k])) throw new Error('Fill in: ' + fields.filter((f) => required.includes(f[0])).map((f) => f[1]).join(', '));
+          for (const [done, next] of [['completed_on', 'renewal_due'], ['last_drill_on', 'next_drill_due']]) {
+            if (v[done] > today()) throw new Error('A completed date cannot be in the future.');
+            if (v[done] && v[next] && v[next] <= v[done]) throw new Error('The next date must be after the completed date.');
+          }
+          ok(row.id ? await sb.from(table_).update(v).eq('id', row.id)
+            : await sb.from(table_).insert({ ...v, org_id: orgId, facility_id: fid }));
+          editTraining = editDrill = null;
+        })) : null);
+  }
+  const dueCell = (date) => h('td', { style: date && date < today() ? 'color:var(--err)' : '' }, date ? date + (date < today() ? ' (overdue)' : '') : 'No date');
+  const two = (main, sub) => h('td', {}, main ?? '', h('div', { class: 'muted' }, sub ?? ''));
+
+  const trainingSection = (fid, rows) => register({ fid, rows, name: 'training record', title: 'Training and competence', table_: 'ems_training',
+    row: rows.find((x) => x.id === editTraining) ?? {}, pick: (id) => { editTraining = id; },
+    required: ['person', 'competence'], heads: ['Person', 'Required competence', 'Training', 'Renewal due'],
+    cells: (x) => [two(x.person, x.job_role), two(x.competence, x.checked_how), two(x.training, x.completed_on ? 'Completed ' + x.completed_on : 'Not completed'), dueCell(x.renewal_due)],
+    fields: [['person', 'Person'], ['job_role', 'Role'], ['competence', 'Required competence'], ['training', 'Training or experience'],
+      ['completed_on', 'Completed on', 'date'], ['renewal_due', 'Renewal due', 'date'], ['checked_how', 'How competence was checked']] });
+
+  const drillSection = (fid, rows) => register({ fid, rows, name: 'emergency scenario', title: 'Emergency preparedness', table_: 'ems_emergencies',
+    row: rows.find((x) => x.id === editDrill) ?? {}, pick: (id) => { editDrill = id; },
+    required: ['scenario', 'response'], heads: ['Scenario', 'Response', 'Last drill', 'Next drill'],
+    cells: (x) => [two(x.scenario, x.owner_name), h('td', { style: 'white-space:pre-wrap' }, x.response), two(x.last_drill_on ?? 'None yet', x.drill_result), dueCell(x.next_drill_due)],
+    fields: [['scenario', 'Scenario, e.g. fuel spill'], ['response', 'Response steps', 'textarea'], ['owner_name', 'Responsible person'],
+      ['last_drill_on', 'Last drill', 'date'], ['drill_result', 'Drill result and lessons'], ['next_drill_due', 'Next drill', 'date']] });
 
   function reviewSection(fid, reviews) {
     const r = reviews.find((x) => x.id === editReview) ?? {};
