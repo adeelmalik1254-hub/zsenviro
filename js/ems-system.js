@@ -2,6 +2,7 @@
 // Needs the ems_aspects, ems_actions, ems_objectives, ems_audits,
 // ems_policies and ems_reviews tables. The database enforces approval rights and locks approved records.
 import { S, fmt, h, sb, today } from './core.js';
+import { facilityReport } from './facility-report.js';
 
 const CONDITIONS = [['normal', 'Normal operation'], ['abnormal', 'Abnormal (start-up, maintenance)'], ['emergency', 'Emergency']];
 const SOURCES = [['audit', 'Audit'], ['incident', 'Incident'], ['inspection', 'Inspection'], ['complaint', 'Complaint'], ['observation', 'Observation']];
@@ -75,7 +76,8 @@ export function viewEmsSystem() {
     ]);
     const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = null; tell(''); safeDraw(); } },
       facilities.map((f) => h('option', { value: f.id, selected: f.id === fid }, f.name)));
-    body.replaceChildren(h('div', { style: 'max-width:360px' }, h('label', {}, 'Facility'), pick),
+    body.replaceChildren(h('div', { class: 'row' }, h('div', { style: 'width:360px;max-width:100%' }, h('label', {}, 'Facility'), pick),
+      h('button', { onclick: () => facilityReport(fid).catch((x) => tell('Could not make the report: ' + (x.message || x), true)) }, 'Open facility report')),
       policySection(fid, policies), aspectSection(fid, aspects), objectiveSection(fid, aspects, objectives),
       auditSection(fid, audits, actions), actionSection(fid, aspects, audits, actions), reviewSection(fid, reviews));
   }
@@ -107,6 +109,15 @@ export function viewEmsSystem() {
         ], 'Save policy', async (v) => {
           if (!v.body) throw new Error('Write the policy wording.');
           const row = { ...v };
+          // an approved policy is reviewed after its approval date, one year later unless set
+          if (row.status === 'approved' && row.approved_on) {
+            if (!row.review_date) {
+              const next = new Date(row.approved_on + 'T00:00:00Z');
+              next.setUTCFullYear(next.getUTCFullYear() + 1);
+              row.review_date = next.toISOString().slice(0, 10);
+            }
+            if (row.review_date <= row.approved_on) throw new Error('The next review must be after the approval date.');
+          }
           for (const k of ['commits_protection', 'commits_compliance', 'commits_improvement']) row[k] = v[k] === 'true';
           ok(d.id ? await sb.from('ems_policies').update(row).eq('id', d.id)
             : await sb.from('ems_policies').insert({ ...row, org_id: orgId, facility_id: fid }));

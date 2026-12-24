@@ -1,0 +1,64 @@
+// ZSEnviro: printable record of one facility's obligations and management system records. Reads only.
+import { S, sb, today } from './core.js';
+import { esc } from './util.js';
+
+const ok = ({ data, error }) => { if (error) throw error; return data; };
+const WORDS = { applies: 'Applies', needs_info: 'Needs information', not_applicable: 'Does not apply', open: 'Open', done: 'Done', closed: 'Closed',
+  draft: 'Draft', final: 'Final', planned: 'Planned', completed: 'Completed', achieved: 'Achieved', not_achieved: 'Not achieved', dropped: 'Dropped' };
+const word = (v) => WORDS[v] ?? v ?? '';
+const join = (...v) => v.filter(Boolean).join(', ');
+const late = (date, open) => (date ?? 'No date') + (open && date && date < today() ? ' (overdue)' : '');
+
+const table = (heads, rows) => rows.length
+  ? `<table><thead><tr>${heads.map((t) => `<th>${t}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+  : '<p>Nothing recorded.</p>';
+const section = (title, content) => `<h2>${title}</h2>${content}`;
+
+export async function facilityReport(fid) {
+  // open the tab during the click, or the browser blocks it
+  const win = window.open('', '_blank');
+  if (!win) throw new Error('Allow pop-ups for this site to open the report.');
+  win.document.write('<p>Preparing the report…</p>');
+  try {
+    const of = (t) => sb.from(t).select('*').eq('facility_id', fid).order('created_at').then(ok);
+    const facility = ok(await sb.from('facilities').select('name,country_code,org_id').eq('id', fid).single());
+    const [rules, obligations, tasks, profiles, policies, aspects, objectives, audits, actions, reviews] = await Promise.all([
+      sb.from('ems_rules').select('id,title,citation').then(ok),
+      sb.from('ems_obligations').select('id,rule_id,result,assessed_at').eq('facility_id', fid).then(ok),
+      sb.from('ems_tasks').select('obligation_id,due_date,status').eq('org_id', facility.org_id).order('due_date').then(ok),
+      sb.from('ems_facility_profiles').select('region_code').eq('facility_id', fid).then(ok),
+      of('ems_policies'), of('ems_aspects'), of('ems_objectives'), of('ems_audits'), of('ems_actions'), of('ems_reviews'),
+    ]);
+    const rule = new Map(rules.map((r) => [r.id, r]));
+    const ob = new Map(obligations.map((o) => [o.id, o]));
+    const due = tasks.filter((t) => { const o = ob.get(t.obligation_id); return o && (t.status === 'done' || (t.status === 'open' && o.result === 'applies')); });
+    const policy = policies.find((p) => p.status === 'approved');
+    const assessed = obligations.map((o) => o.assessed_at).filter(Boolean).sort().pop();
+    const client = S.orgs?.find((o) => o.id === facility.org_id)?.name;
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(facility.name)} environmental record ${today()}</title><style>
+body{font:11pt/1.4 system-ui,"Segoe UI",sans-serif;color:#1c2a24;background:#fff;max-width:800px;margin:24px auto;padding:0 16px}
+h1{font-size:18pt;margin:0;border-bottom:3px solid #1f7a55;padding-bottom:6px}h2{font-size:13pt;color:#1f7a55;margin:22px 0 6px;break-after:avoid}
+table{width:100%;border-collapse:collapse;font-size:9.5pt}th,td{text-align:left;vertical-align:top;padding:5px;border-bottom:1px solid #dfe4de;overflow-wrap:anywhere}
+thead{display:table-header-group}tr{break-inside:avoid}.pre{white-space:pre-wrap}@page{margin:16mm}@media print{body{margin:0;max-width:none;padding:0}button{display:none}}</style></head><body>
+<button onclick="print()">Print or save as PDF</button>
+<h1>${esc(facility.name)}: environmental record</h1>
+<p>${esc(join(client, profiles[0]?.region_code ?? facility.country_code))}. Status on ${today()}.</p>
+<p>This report lists what is recorded in ZSEnviro. It is not a certificate or a statement of legal compliance. Legal screening covers only some rules and should be confirmed by a qualified person.</p>
+${section('Legal screening', (assessed ? `<p>Last checked ${esc(assessed.slice(0, 10))}.</p>` : '') + table(['Rule', 'Citation', 'Result'],
+  obligations.map((o) => [rule.get(o.rule_id)?.title, rule.get(o.rule_id)?.citation, word(o.result)])))}
+${section('Legal deadlines', table(['Due', 'Rule', 'Status'], due.map((t) => [late(t.due_date, t.status === 'open'), rule.get(ob.get(t.obligation_id).rule_id)?.title, word(t.status)])))}
+${section('Environmental policy', policy ? `<p class="pre">${esc(policy.body)}</p><p>Version ${esc(policy.version)}, approved by ${esc(policy.approved_by)} on ${esc(policy.approved_on)}. Next review ${esc(late(policy.review_date, true))}.</p>` : '<p>No approved policy.</p>')}
+${section('Environmental aspects', table(['Activity', 'Aspect and impact', 'Score', 'Significant', 'Controls'],
+  aspects.map((x) => [x.activity, `${x.aspect}: ${x.impact}`, x.severity * x.likelihood, x.significant ? 'Yes' : 'No', x.controls])))}
+${section('Objectives and targets', table(['Objective', 'Target', 'Due', 'Status', 'Progress'],
+  objectives.map((x) => [x.objective, x.target, late(x.due_date, x.status === 'open'), word(x.status), x.progress])))}
+${section('Internal audits', table(['Audit', 'Auditor', 'Date', 'Status', 'Conclusion'],
+  audits.map((x) => [join(x.title, x.scope), x.auditor, x.status === 'completed' ? x.completed_date : late(x.planned_date, true), word(x.status), x.conclusion])))}
+${section('Corrective actions', table(['Problem', 'Root cause', 'Action taken', 'Due', 'Status'],
+  actions.map((x) => [x.problem, x.root_cause, x.action_taken, late(x.due_date, x.status === 'open'), word(x.status)])))}
+${section('Management reviews', table(['Date', 'Attendees', 'Conclusions', 'Decisions', 'Status'],
+  reviews.map((x) => [x.review_date, x.attendees, x.conclusions, x.decisions, word(x.status)])))}
+</body></html>`;
+    win.document.open(); win.document.write(html); win.document.close();
+  } catch (e) { win.close(); throw e; }
+}
