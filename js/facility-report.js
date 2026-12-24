@@ -32,6 +32,8 @@ export async function facilityReport(fid) {
     // null means the table could not be read, which the report says instead of "nothing recorded"
     const [training, drills] = await Promise.all(['ems_training', 'ems_emergencies'].map((t) => of(t).catch(() => null)));
     const unread = '<p>These records could not be loaded.</p>';
+    const [scopes, context, risks] = await Promise.all(['ems_scope', 'ems_context', 'ems_risks'].map((t) => of(t).catch(() => null)));
+    const KIND = { internal: 'Internal issue', external: 'External issue', party: 'Interested party', risk: 'Risk', opportunity: 'Opportunity' };
     const rule = new Map(rules.map((r) => [r.id, r]));
     const ob = new Map(obligations.map((o) => [o.id, o]));
     const due = tasks.filter((t) => { const o = ob.get(t.obligation_id); return o && (t.status === 'done' || (t.status === 'open' && o.result === 'applies')); });
@@ -47,6 +49,11 @@ th{white-space:nowrap}thead{display:table-header-group}tr{break-inside:avoid}.pr
 <h1>${esc(facility.name)}: environmental record</h1>
 <p>${esc(join(client, profiles[0]?.region_code ?? facility.country_code))}. Status on ${today()}.</p>
 <p>This report lists what is recorded in ZSEnviro. It is not a certificate or a statement of legal compliance. Legal screening covers only some rules and should be confirmed by a qualified person.</p>
+${section('Scope', scopes ? (scopes[0] ? `<p class="pre">${esc(scopes[0].scope)}</p>` + (scopes[0].exclusions ? `<p>Not covered: ${esc(scopes[0].exclusions)}</p>` : '') : '<p>Nothing recorded.</p>') : unread)}
+${section('Context and interested parties', context ? table(['Type', 'Issue or party', 'Effect or expectation', 'Obligation'],
+  context.map((x) => [KIND[x.kind], x.subject, x.detail, x.is_obligation ? 'Yes' : 'No'])) : unread)}
+${section('Risks and opportunities', risks ? table(['Type', 'Description', 'Planned action', 'Owner', 'Review', 'Status'],
+  risks.map((x) => [KIND[x.kind], x.description, x.action, x.owner_name, late(x.review_date, x.status === 'open'), word(x.status)])) : unread)}
 ${section('Legal screening', (assessed ? `<p>Last checked ${esc(assessed.slice(0, 10))}.</p>` : '') + table(['Rule', 'Citation', 'Result'],
   obligations.map((o) => [rule.get(o.rule_id)?.title, rule.get(o.rule_id)?.citation, word(o.result)])))}
 ${section('Legal deadlines', table(['Due', 'Rule', 'Status'], due.map((t) => [late(t.due_date, t.status === 'open'), rule.get(ob.get(t.obligation_id).rule_id)?.title, word(t.status)])))}

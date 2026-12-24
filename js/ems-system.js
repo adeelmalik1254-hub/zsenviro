@@ -27,7 +27,7 @@ export function viewEmsSystem() {
   const note = h('p', { role: 'status', style: 'margin:8px 0 0' });
   const tell = (text, bad) => { note.textContent = text; note.style.color = bad ? 'var(--err)' : 'var(--ok)'; };
   let editAspect = null, editAction = null, editObjective = null, editAudit = null, findingFor = null;
-  let editPolicy = null, editReview = null, editTraining = null, editDrill = null;
+  let editPolicy = null, editReview = null, editTraining = null, editDrill = null, editContext = null, editRisk = null;
 
   // a form that saves once, shows any database error, then redraws
   function form(fields, label, save) {
@@ -90,11 +90,14 @@ export function viewEmsSystem() {
     // loaded apart, so the other records still show before the new tables exist
     const extra = (t) => sb.from(t).select('*').eq('facility_id', fid).order('created_at').then(ok).catch(() => null);
     const [training, drills] = await Promise.all([extra('ems_training'), extra('ems_emergencies')]);
-    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = null; tell(''); safeDraw(); } },
+    const [scopes, context, risks] = await Promise.all([extra('ems_scope'), extra('ems_context'), extra('ems_risks')]);
+    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editContext = editRisk = null; tell(''); safeDraw(); } },
       facilities.map((f) => h('option', { value: f.id, selected: f.id === fid }, f.name)));
     body.replaceChildren(h('div', { class: 'row' }, h('div', { style: 'width:360px;max-width:100%' }, h('label', {}, 'Facility'), pick),
       h('button', { onclick: () => facilityReport(fid).catch((x) => tell('Could not make the report: ' + (x.message || x), true)) }, 'Open facility report')),
-      policySection(fid, policies), aspectSection(fid, aspects), objectiveSection(fid, aspects, objectives),
+      ...(scopes && context && risks ? [scopeSection(fid, scopes[0]), contextSection(fid, context)]
+        : [h('p', { class: 'muted' }, 'Scope, context and risk records could not be loaded. Check that their database migration has been run.')]),
+      policySection(fid, policies), aspectSection(fid, aspects), ...(risks ? [riskSection(fid, risks)] : []), objectiveSection(fid, aspects, objectives),
       auditSection(fid, audits, actions), actionSection(fid, aspects, audits, actions), ...(training && drills ? [trainingSection(fid, training), drillSection(fid, drills)]
         : [h('p', { class: 'muted' }, 'Training and emergency records could not be loaded. Check that their database migration has been run.')]),
       reviewSection(fid, reviews));
@@ -151,7 +154,7 @@ export function viewEmsSystem() {
       rows.length ? table([...heads, ''], rows.map((x) => h('tr', {}, cells(x),
         h('td', {}, canWrite ? [editButton('Update', () => pick(x.id)), delButton(table_, x.id, name)] : null)))) : h('p', { class: 'muted' }, 'Nothing recorded yet.'),
       canWrite ? h('details', { open: !!row.id }, h('summary', {}, (row.id ? 'Update ' : 'Add ') + name),
-        form(fields.map(([k, t, type]) => [k, t, type, row[k]]), 'Save', async (v) => {
+        form(fields.map(([k, t, type, options]) => [k, t, type, row[k] ?? options?.[0][0], options]), 'Save', async (v) => {
           if (required.some((k) => !v[k])) throw new Error('Fill in: ' + fields.filter((f) => required.includes(f[0])).map((f) => f[1]).join(', '));
           for (const [done, next] of [['completed_on', 'renewal_due'], ['last_drill_on', 'next_drill_due']]) {
             if (v[done] > today()) throw new Error('A completed date cannot be in the future.');
@@ -159,7 +162,7 @@ export function viewEmsSystem() {
           }
           ok(row.id ? await sb.from(table_).update(v).eq('id', row.id)
             : await sb.from(table_).insert({ ...v, org_id: orgId, facility_id: fid }));
-          editTraining = editDrill = null;
+          editTraining = editDrill = editContext = editRisk = null;
         })) : null);
   }
   const dueCell = (date) => h('td', { style: date && date < today() ? 'color:var(--err)' : '' }, date ? date + (date < today() ? ' (overdue)' : '') : 'No date');
@@ -178,6 +181,35 @@ export function viewEmsSystem() {
     cells: (x) => [two(x.scenario, x.owner_name), h('td', { style: 'white-space:pre-wrap' }, x.response), two(x.last_drill_on ?? 'None yet', x.drill_result), dueCell(x.next_drill_due)],
     fields: [['scenario', 'Scenario, e.g. fuel spill'], ['response', 'Response steps', 'textarea'], ['owner_name', 'Responsible person'],
       ['last_drill_on', 'Last drill', 'date'], ['drill_result', 'Drill result and lessons'], ['next_drill_due', 'Next drill', 'date']] });
+
+  function scopeSection(fid, s = {}) {
+    return h('div', {}, h('h3', {}, 'Scope of the management system'),
+      h('p', { style: 'white-space:pre-wrap', class: s.scope ? '' : 'muted' }, s.scope ?? 'No scope recorded yet.'),
+      s.exclusions ? h('p', { class: 'muted' }, 'Not covered: ' + s.exclusions) : null,
+      canWrite ? h('details', {}, h('summary', {}, s.id ? 'Edit scope' : 'Write the scope'), form([
+        ['scope', 'Boundaries, activities, products and services covered', 'textarea', s.scope],
+        ['exclusions', 'What is not covered, and why', 'textarea', s.exclusions],
+      ], 'Save scope', async (v) => {
+        if (!v.scope) throw new Error('Write the scope.');
+        ok(s.id ? await sb.from('ems_scope').update(v).eq('id', s.id)
+          : await sb.from('ems_scope').insert({ ...v, org_id: orgId, facility_id: fid }));
+      })) : null);
+  }
+  const KINDS = [['internal', 'Internal issue'], ['external', 'External issue'], ['party', 'Interested party']];
+  const contextSection = (fid, rows) => register({ fid, rows, name: 'issue or interested party', title: 'Context and interested parties', table_: 'ems_context',
+    row: rows.find((x) => x.id === editContext) ?? {}, pick: (id) => { editContext = id; },
+    required: ['subject', 'detail'], heads: ['Type', 'Issue or party', 'Effect or expectation', 'Obligation'],
+    cells: (x) => [h('td', {}, KINDS.find((k) => k[0] === x.kind)?.[1]), h('td', {}, x.subject), h('td', {}, x.detail), h('td', {}, x.is_obligation ? 'Yes' : 'No')],
+    fields: [['kind', 'Type', '', KINDS], ['subject', 'Issue, or name of the party'], ['detail', 'How it affects the system, or what the party expects'],
+      ['is_obligation', 'Is this a compliance obligation?', '', YESNO]] });
+
+  const riskSection = (fid, rows) => register({ fid, rows, name: 'risk or opportunity', title: 'Risks and opportunities', table_: 'ems_risks',
+    row: rows.find((x) => x.id === editRisk) ?? {}, pick: (id) => { editRisk = id; },
+    required: ['description', 'action'], heads: ['Risk or opportunity', 'Planned action', 'Review', 'Status'],
+    cells: (x) => [two(x.description, x.kind === 'risk' ? 'Risk' : 'Opportunity'), two(x.action, x.owner_name),
+      x.status === 'open' ? dueCell(x.review_date) : h('td', {}, x.review_date ?? ''), h('td', {}, x.status === 'open' ? 'Open' : 'Closed')],
+    fields: [['kind', 'Type', '', [['risk', 'Risk'], ['opportunity', 'Opportunity']]], ['description', 'What could happen'], ['action', 'Planned action'],
+      ['owner_name', 'Owner'], ['review_date', 'Next review', 'date'], ['status', 'Status', '', [['open', 'Open'], ['closed', 'Closed']]]] });
 
   function reviewSection(fid, reviews) {
     const r = reviews.find((x) => x.id === editReview) ?? {};
