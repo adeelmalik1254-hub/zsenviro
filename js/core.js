@@ -37,7 +37,8 @@ export const h = (tag, props = {}, ...kids) => {
 
 export const fmt = (n, d = 2) => Number(n ?? 0).toLocaleString(undefined, { maximumFractionDigits: d });
 
-export const today = () => new Date().toISOString().slice(0, 10);
+// today's date where the user is (toISOString gives the UTC date, which is still yesterday in Pakistan until 5 am)
+export const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
 export const S = {
   session: null, orgs: [], orgId: null, periods: [], periodId: null, factors: [], activities: [], totals: null,

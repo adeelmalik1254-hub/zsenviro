@@ -51,8 +51,10 @@ export function viewEmsSystem() {
       } }, h('option', { value: '' }, 'Choose a ready option, or type your own'), ready.map(([name], i) => h('option', { value: String(i) }, name)));
       f.prepend(h('div', { style: 'margin-bottom:10px' }, h('label', {}, 'Ready options (check the wording before saving)'), pickReady));
     }
+    const problem = h('p', { role: 'alert', style: 'color:var(--err);margin:8px 0 0' });
+    f.append(problem);
     f.addEventListener('submit', async (e) => {
-      e.preventDefault(); button.disabled = true; tell('');
+      e.preventDefault(); button.disabled = true; tell(''); problem.textContent = '';
       try {
         await save(Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value.trim() || null])));
         await draw(); tell('Saved.');
@@ -61,6 +63,7 @@ export function viewEmsSystem() {
         tell(m.includes('closed_needs_evidence') ? 'To close, fill in the root cause, the action taken and how you checked it worked.'
           : m.includes('result_needed') ? 'To close an objective, describe the result under Progress.'
           : m.includes('conclusion_needed') ? 'To complete an audit, fill in the completion date and conclusion.' : m, true);
+        problem.textContent = note.textContent; // shown beside the button; the card's message is far down the page
       }
       button.disabled = false;
     });
