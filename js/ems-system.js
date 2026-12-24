@@ -111,6 +111,7 @@ export function viewEmsSystem() {
           const row = { ...v };
           // an approved policy is reviewed after its approval date, one year later unless set
           if (row.status === 'approved' && row.approved_on) {
+            if (row.approved_on > today()) throw new Error('The approval date cannot be in the future.');
             if (!row.review_date) {
               const next = new Date(row.approved_on + 'T00:00:00Z');
               next.setUTCFullYear(next.getUTCFullYear() + 1);

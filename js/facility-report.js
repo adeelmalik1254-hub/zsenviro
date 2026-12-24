@@ -39,7 +39,7 @@ export async function facilityReport(fid) {
 body{font:11pt/1.4 system-ui,"Segoe UI",sans-serif;color:#1c2a24;background:#fff;max-width:800px;margin:24px auto;padding:0 16px}
 h1{font-size:18pt;margin:0;border-bottom:3px solid #1f7a55;padding-bottom:6px}h2{font-size:13pt;color:#1f7a55;margin:22px 0 6px;break-after:avoid}
 table{width:100%;border-collapse:collapse;font-size:9.5pt}th,td{text-align:left;vertical-align:top;padding:5px;border-bottom:1px solid #dfe4de;overflow-wrap:anywhere}
-thead{display:table-header-group}tr{break-inside:avoid}.pre{white-space:pre-wrap}@page{margin:16mm}@media print{body{margin:0;max-width:none;padding:0}button{display:none}}</style></head><body>
+th{white-space:nowrap}thead{display:table-header-group}tr{break-inside:avoid}.pre{white-space:pre-wrap}@page{margin:16mm}@media print{body{margin:0;max-width:none;padding:0}button{display:none}}</style></head><body>
 <button onclick="print()">Print or save as PDF</button>
 <h1>${esc(facility.name)}: environmental record</h1>
 <p>${esc(join(client, profiles[0]?.region_code ?? facility.country_code))}. Status on ${today()}.</p>
@@ -49,13 +49,13 @@ ${section('Legal screening', (assessed ? `<p>Last checked ${esc(assessed.slice(0
 ${section('Legal deadlines', table(['Due', 'Rule', 'Status'], due.map((t) => [late(t.due_date, t.status === 'open'), rule.get(ob.get(t.obligation_id).rule_id)?.title, word(t.status)])))}
 ${section('Environmental policy', policy ? `<p class="pre">${esc(policy.body)}</p><p>Version ${esc(policy.version)}, approved by ${esc(policy.approved_by)} on ${esc(policy.approved_on)}. Next review ${esc(late(policy.review_date, true))}.</p>` : '<p>No approved policy.</p>')}
 ${section('Environmental aspects', table(['Activity', 'Aspect and impact', 'Score', 'Significant', 'Controls'],
-  aspects.map((x) => [x.activity, `${x.aspect}: ${x.impact}`, x.severity * x.likelihood, x.significant ? 'Yes' : 'No', x.controls])))}
+  aspects.map((x) => [x.activity, `${x.aspect}: ${x.impact}`, x.severity * x.likelihood, x.significant ? (x.legal_requirement ? 'Yes (legal requirement)' : 'Yes') : 'No', x.controls])))}
 ${section('Objectives and targets', table(['Objective', 'Target', 'Due', 'Status', 'Progress'],
   objectives.map((x) => [x.objective, x.target, late(x.due_date, x.status === 'open'), word(x.status), x.progress])))}
 ${section('Internal audits', table(['Audit', 'Auditor', 'Date', 'Status', 'Conclusion'],
   audits.map((x) => [join(x.title, x.scope), x.auditor, x.status === 'completed' ? x.completed_date : late(x.planned_date, true), word(x.status), x.conclusion])))}
-${section('Corrective actions', table(['Problem', 'Root cause', 'Action taken', 'Due', 'Status'],
-  actions.map((x) => [x.problem, x.root_cause, x.action_taken, late(x.due_date, x.status === 'open'), word(x.status)])))}
+${section('Corrective actions', table(['Problem', 'Root cause', 'Action taken', 'How it was checked', 'Due', 'Status'],
+  actions.map((x) => [x.problem, x.root_cause, x.action_taken, x.effectiveness, late(x.due_date, x.status === 'open'), word(x.status)])))}
 ${section('Management reviews', table(['Date', 'Attendees', 'Conclusions', 'Decisions', 'Status'],
   reviews.map((x) => [x.review_date, x.attendees, x.conclusions, x.decisions, word(x.status)])))}
 </body></html>`;
