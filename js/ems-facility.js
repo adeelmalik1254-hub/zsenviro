@@ -74,6 +74,28 @@ export function viewEmsFacility() {
     button.disabled = false;
   };
 
+  const canDelete = ['owner', 'admin'].includes(S.roles?.get(orgId));
+  // a delete the database does not allow removes no rows and raises no error
+  const remove = async (from, column, id) => {
+    if (!ok(await sb.from(from).delete().eq(column, id).select('id')).length) throw new Error('Nothing was deleted. You may not have permission.');
+  };
+  const red = (text, fn) => {
+    const button = h('button', { style: 'color:var(--err);margin-left:6px', type: 'button' }, text);
+    button.addEventListener('click', act(button, fn));
+    return button;
+  };
+
+  function deleteFacility(f) {
+    return red('Delete facility', async () => {
+      const typed = window.prompt(`This permanently deletes "${f.name}" with its screening, deadlines and all management records, including approved policies and final reviews. Download the facility report first.\n\nType the facility name to delete it:`);
+      if (typed === null) return;
+      if (typed.trim() !== f.name.trim()) throw new Error('The name did not match. Nothing was deleted.');
+      await remove('facilities', 'id', f.id);
+      chosen.delete(orgId);
+      window.location.reload();
+    });
+  }
+
   async function draw() {
     const facilities = ok(await sb.from('facilities').select('id,name,country_code').eq('org_id', orgId).in('country_code', Object.keys(COUNTRIES)).order('name'));
     const profiles = ok(await sb.from('ems_facility_profiles').select('facility_id,region_code,attributes').eq('org_id', orgId));
@@ -84,7 +106,8 @@ export function viewEmsFacility() {
     if (facilities.length) {
       const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); tell(''); safeDraw(); } },
         facilities.map((f) => h('option', { value: f.id, selected: f.id === fid }, `${f.name} (${f.country_code})`)));
-      out.push(h('div', { style: 'max-width:360px;margin-bottom:10px' }, h('label', {}, 'Facility'), pick));
+      out.push(h('div', { class: 'row', style: 'margin-bottom:10px' }, h('div', { style: 'width:360px;max-width:100%' }, h('label', {}, 'Facility'), pick),
+        S.isAdmin ? deleteFacility(facilities.find((f) => f.id === fid)) : null));
     }
     if (canWrite) out.push(addForm(!facilities.length));
     else out.push(h('p', { class: 'muted' }, 'Only an owner, admin or member of this client can add facilities or change answers.'));
@@ -95,7 +118,8 @@ export function viewEmsFacility() {
         sb.from('ems_tasks').select('id,obligation_id,due_date,status').eq('org_id', orgId).order('due_date').then(ok),
       ]);
       const profile = profiles.find((p) => p.facility_id === fid);
-      out.push(questionnaire(fid, facilities.find((f) => f.id === fid).country_code, profile), results(rules, obligations, profile?.attributes ?? {}), deadlines(rules, obligations, tasks));
+      out.push(questionnaire(fid, facilities.find((f) => f.id === fid).country_code, profile), results(rules, obligations, profile?.attributes ?? {}),
+        canDelete && obligations.length ? h('p', {}, clearScreening(fid, obligations, tasks)) : null, deadlines(rules, obligations, tasks));
     } else if (!facilities.length && !canWrite) out.push(h('p', { class: 'muted' }, 'No US or German facility has been added.'));
     body.replaceChildren(...out.filter(Boolean));
   }
@@ -171,6 +195,16 @@ export function viewEmsFacility() {
             r.verified_on ? ` checked ${r.verified_on}` : ' Not yet checked against an official source.'))))))));
   }
 
+  function clearScreening(fid, obligations, tasks) {
+    return red('Clear screening results and deadlines', async () => {
+      const ids = new Set(obligations.map((o) => o.id));
+      const done = tasks.filter((t) => ids.has(t.obligation_id) && t.status === 'done').length;
+      if (!window.confirm(`Delete this facility's screening results and all its deadlines, including ${done} marked Done? Your answers are kept.`)) return;
+      await remove('ems_obligations', 'facility_id', fid);
+      await draw(); tell('Screening cleared. Choose "Save and check" to run it again.');
+    });
+  }
+
   function deadlines(rules, obligations, tasks) {
     // only dates for rules that currently apply, plus work already marked done
     const byObligation = new Map(obligations.map((o) => [o.id, o]));
@@ -186,7 +220,11 @@ export function viewEmsFacility() {
       }));
       const late = t.status === 'open' && t.due_date < today();
       return h('tr', {}, h('td', { style: late ? 'color:var(--err)' : '' }, t.due_date + (late ? ' (overdue)' : '')),
-        h('td', {}, titles.get(byObligation.get(t.obligation_id).rule_id) ?? ''), h('td', {}, t.status === 'done' ? 'Done' : 'Open'), h('td', {}, button));
+        h('td', {}, titles.get(byObligation.get(t.obligation_id).rule_id) ?? ''), h('td', {}, t.status === 'done' ? 'Done' : 'Open'), h('td', {}, button, canDelete ? red('Delete', async () => {
+          if (!window.confirm(t.status === 'done' ? 'This deadline is marked Done, so it is evidence that you met it. Delete it anyway?' : 'Delete this deadline? "Save and check" may create it again.')) return;
+          await remove('ems_tasks', 'id', t.id);
+          await draw(); tell('Deleted.');
+        }) : null));
     };
     return h('div', {}, h('h3', {}, `Deadlines (${fmt(rows.filter((t) => t.status === 'open').length, 0)} open)`), h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Due', 'Rule', 'Status', ''].map((t) => h('th', {}, t)))), h('tbody', {}, rows.map(row)))));
