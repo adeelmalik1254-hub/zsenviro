@@ -61,6 +61,19 @@ export function viewEmsSystem() {
     h('thead', {}, h('tr', {}, heads.map((t) => h('th', {}, t)))), h('tbody', {}, rows)));
   const editButton = (text, fn) => h('button', { onclick: () => { fn(); tell(''); safeDraw(); } }, text);
 
+  // owners and admins only; the database enforces this and keeps approved and final records
+  const delButton = (from, id, what) => canApprove ? h('button', { style: 'color:var(--err);margin-left:6px', onclick: async (e) => {
+    const button = e.currentTarget;
+    if (!window.confirm(`Delete this ${what}? This cannot be undone.`)) return;
+    button.disabled = true; tell('');
+    try {
+      // a delete the database does not allow removes no rows and raises no error
+      if (!ok(await sb.from(from).delete().eq('id', id).select('id')).length) throw new Error('This record cannot be deleted.');
+      editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = null;
+      await draw(); tell('Deleted.');
+    } catch (x) { tell('Could not delete: ' + (x.message || x), true); button.disabled = false; }
+  } }, 'Delete') : null;
+
   async function draw() {
     const facilities = ok(await sb.from('facilities').select('id,name').eq('org_id', orgId).order('name'));
     if (!facilities.length) { body.replaceChildren(h('p', { class: 'muted' }, 'Add a facility first.')); return; }
@@ -101,6 +114,7 @@ export function viewEmsSystem() {
         h('p', { class: 'muted' }, [`Version ${current.version}`, `approved by ${current.approved_by} on ${current.approved_on}`,
           current.review_date && 'review ' + current.review_date, older && `${older} earlier version(s) kept`].filter(Boolean).join(' · ')))
         : h('p', { class: 'muted' }, 'No approved policy yet.'),
+      draft ? h('p', {}, `Unapproved draft, version ${draft.version} `, delButton('ems_policies', draft.id, 'draft policy')) : null,
       canWrite ? h('details', { open: !!editPolicy }, h('summary', {}, draft ? `Edit draft (version ${d.version})` : current ? 'Write a new version' : 'Write the policy'),
         h('p', { class: 'muted', style: 'font-size:13px' }, canApprove ? 'Once approved, the wording is locked.' : 'Save a draft. An owner or admin approves it.'),
         form([
@@ -135,7 +149,7 @@ export function viewEmsSystem() {
   function register({ fid, name, title, table_, rows, row, fields, required, heads, cells, pick }) {
     return h('div', {}, h('h3', {}, title),
       rows.length ? table([...heads, ''], rows.map((x) => h('tr', {}, cells(x),
-        h('td', {}, canWrite ? editButton('Update', () => pick(x.id)) : null)))) : h('p', { class: 'muted' }, 'Nothing recorded yet.'),
+        h('td', {}, canWrite ? [editButton('Update', () => pick(x.id)), delButton(table_, x.id, name)] : null)))) : h('p', { class: 'muted' }, 'Nothing recorded yet.'),
       canWrite ? h('details', { open: !!row.id }, h('summary', {}, (row.id ? 'Update ' : 'Add ') + name),
         form(fields.map(([k, t, type]) => [k, t, type, row[k]]), 'Save', async (v) => {
           if (required.some((k) => !v[k])) throw new Error('Fill in: ' + fields.filter((f) => required.includes(f[0])).map((f) => f[1]).join(', '));
@@ -175,7 +189,7 @@ export function viewEmsSystem() {
         h('td', {}, x.conclusions ?? '', h('div', {}, x.decisions ?? ''),
           x.snapshot ? h('div', { class: 'muted' }, 'When finalised: ' + figures(x.snapshot)) : null),
         h('td', {}, x.status === 'final' ? 'Final' : 'Draft'),
-        h('td', {}, canWrite && x.status === 'draft' ? editButton('Update', () => { editReview = x.id; }) : null)))) : h('p', { class: 'muted' }, 'No management review recorded yet.'),
+        h('td', {}, canWrite && x.status === 'draft' ? [editButton('Update', () => { editReview = x.id; }), delButton('ems_reviews', x.id, 'draft review')] : null)))) : h('p', { class: 'muted' }, 'No management review recorded yet.'),
       canWrite ? h('details', { open: !!r.id }, h('summary', {}, r.id ? 'Update review' : 'Record a management review'),
         h('p', { class: 'muted', style: 'font-size:13px' }, 'Go through the deadlines, aspects, objectives, audits and actions above. Their counts are saved with the review when it is finalised, and it is then locked.'),
         form([
@@ -206,7 +220,7 @@ export function viewEmsSystem() {
         h('td', {}, h('span', { class: 'pill' }, x.significant ? 'Yes' : 'No'),
           x.legal_requirement ? h('div', { class: 'muted' }, 'Legal requirement') : null),
         h('td', {}, x.controls ?? '', h('div', { class: 'muted' }, [x.owner_name, x.review_date && 'review ' + x.review_date].filter(Boolean).join(', '))),
-        h('td', {}, canWrite ? editButton('Edit', () => { editAspect = x.id; }) : null)))) : h('p', { class: 'muted' }, 'No aspects recorded yet.'),
+        h('td', {}, canWrite ? [editButton('Edit', () => { editAspect = x.id; }), delButton('ems_aspects', x.id, 'aspect')] : null)))) : h('p', { class: 'muted' }, 'No aspects recorded yet.'),
       canWrite ? h('details', { open: !!a.id }, h('summary', {}, a.id ? 'Edit aspect' : 'Add an aspect'), form([
         ['activity', 'Activity, product or service', '', a.activity],
         ['aspect', 'Aspect (what interacts with the environment)', '', a.aspect],
@@ -238,7 +252,7 @@ export function viewEmsSystem() {
           h('td', {}, x.target, h('div', { class: 'muted' }, [x.indicator, x.progress].filter(Boolean).join(' · '))),
           h('td', { style: late ? 'color:var(--err)' : '' }, (x.due_date ?? 'No date') + (late ? ' (overdue)' : '')),
           h('td', {}, RESULTS.find((r) => r[0] === x.status)?.[1] ?? x.status),
-          h('td', {}, canWrite ? editButton('Update', () => { editObjective = x.id; }) : null));
+          h('td', {}, canWrite ? [editButton('Update', () => { editObjective = x.id; }), delButton('ems_objectives', x.id, 'objective')] : null));
       })) : h('p', { class: 'muted' }, 'No objectives recorded yet.'),
       canWrite ? h('details', { open: !!o.id }, h('summary', {}, o.id ? 'Update objective' : 'Add an objective'), form([
         ['objective', 'Objective', '', o.objective],
@@ -268,7 +282,7 @@ export function viewEmsSystem() {
           h('td', {}, x.conclusion ?? ''),
           h('td', {}, fmt(actions.filter((y) => y.audit_id === x.id).length, 0)),
           h('td', {}, canWrite ? [editButton('Update', () => { editAudit = x.id; }), ' ',
-            editButton('Add finding', () => { findingFor = x.id; editAction = null; })] : null));
+            editButton('Add finding', () => { findingFor = x.id; editAction = null; }), delButton('ems_audits', x.id, 'audit')] : null));
       })) : h('p', { class: 'muted' }, 'No audits recorded yet.'),
       canWrite ? h('details', { open: !!a.id }, h('summary', {}, a.id ? 'Update audit' : 'Plan an audit'), form([
         ['title', 'Audit title', '', a.title],
@@ -310,7 +324,7 @@ export function viewEmsSystem() {
           h('td', {}, x.problem, h('div', { class: 'muted' }, [SOURCES.find((s) => s[0] === x.source)?.[1], names.get(x.aspect_id), x.owner_name].filter(Boolean).join(', '))),
           h('td', {}, x.root_cause ?? '', h('div', { class: 'muted' }, x.action_taken ?? '')),
           h('td', {}, x.status === 'closed' ? 'Closed' : 'Open'),
-          h('td', {}, canWrite ? editButton('Update', () => { editAction = x.id; findingFor = null; }) : null));
+          h('td', {}, canWrite ? [editButton('Update', () => { editAction = x.id; findingFor = null; }), delButton('ems_actions', x.id, 'corrective action')] : null));
       })) : h('p', { class: 'muted' }, 'No corrective actions recorded yet.'),
       canWrite ? h('details', { open: !!(a.id || findingFor) }, h('summary', {}, a.id ? 'Update action' : findingFor ? 'Add an audit finding' : 'Add a corrective action'),
         form(fields, a.id ? 'Save changes' : 'Add action', async (v) => {
