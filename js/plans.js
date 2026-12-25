@@ -18,6 +18,16 @@ export async function loadPlan() {
 //    token = Paddle "client-side token" (public, safe here); prices = Paddle price ids. See supabase/functions/paddle-webhook.
 const BILLING = { env: 'sandbox', token: '', prices: { standard: '', pro: '' } };
 
+// suggested global list prices (pricing draft v5), shown only; billing stays manual
+const PRICES = [['Free', '0', '0'], ['Standard', 'USD 200', 'USD 2,000'], ['Pro', 'USD 500', 'USD 5,000'], ['Consultant / Enterprise', 'from USD 1,000', 'from USD 10,000']];
+
+const priceList = () => S.orgs.find((o) => o.id === S.orgId)?.country_code === 'PK'
+  ? h('p', { class: 'muted', style: 'flex-basis:100%;margin:0' }, 'Prices for clients in Pakistan are quoted individually.')
+  : h('details', { style: 'flex-basis:100%' }, h('summary', { style: 'cursor:pointer' }, 'Plans and prices'),
+    h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Plan', 'Per month', 'Per year'].map((t) => h('th', {}, t)))),
+      h('tbody', {}, PRICES.map((r) => h('tr', {}, r.map((c) => h('td', {}, c))))))),
+    h('p', { class: 'muted', style: 'margin:4px 0 0;font-size:13px' }, 'Consultant / Enterprise includes 5 client organisations; each extra client is about USD 900 a year.'));
+
 const PLAN_ORDER = ['free', 'standard', 'pro', 'enterprise'];
 
 const billingOn = () => !!(BILLING.token && (BILLING.prices.standard || BILLING.prices.pro));
@@ -65,7 +75,8 @@ export function viewPlanBar() {
       L.evidence_mb === 0 ? 'Evidence uploads not included' : `Evidence ${of(u.evidence_mb, L.evidence_mb, ' MB')}`].join(' · ')),
     exp ? h('span', { class: 'muted' }, `Valid until ${exp.toLocaleDateString()}`) : null,
     ...up,
-    !up.length && p.plan !== 'enterprise' ? h('span', { class: 'muted' }, S.isAdmin ? 'Change it under "Client plans".' : 'To upgrade, contact your administrator.') : null);
+    !up.length && p.plan !== 'enterprise' ? h('span', { class: 'muted' }, S.isAdmin ? 'Change it under "Client plans".' : 'To upgrade, contact your administrator.') : null,
+    priceList());
 }
 
 // Administrators only: see every client's plan and change it (the database rejects anyone else)

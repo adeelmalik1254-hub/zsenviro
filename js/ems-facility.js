@@ -1,6 +1,7 @@
 // ZSEnviro: US and German facility environmental obligations (questionnaire, screening results, deadlines).
 // Needs the ems_* tables. The database decides what applies (ems_assess_facility); this file collects answers and shows results.
 import { S, fmt, h, sb, today } from './core.js';
+import { COUNTRIES } from './org.js';
 
 const QUESTIONS = [
   ['Chemicals', [
@@ -38,7 +39,8 @@ const STATE_QUESTIONS = {
     ['industrial_stormwater', 'Does stormwater from a permit-covered industrial activity discharge to surface water?', 'bool'],
     ['msgp_needs_renewal', 'Is there existing TXR050000 coverage that has not been renewed yet?', 'bool']]]],
 };
-const COUNTRIES = { US: 'United States', DE: 'Germany' };
+// any country can have a facility; legal screening rules exist only for these
+const SCREENED = ['US', 'DE'];
 const DE_QUESTIONS = [
   ['Permit and industrial emissions', [
     ['de_permit_installation', 'Does the site have an installation that needs a permit under the BImSchG (listed in Annex 1 of the 4. BImSchV)?', 'bool'],
@@ -50,7 +52,20 @@ const DE_QUESTIONS = [
     ['de_ets_installation', 'Does the site have an installation in EU emissions trading (ETS 1)?', 'bool']]],
 ];
 
-const LABEL = Object.fromEntries([...QUESTIONS, ...DE_QUESTIONS, ...Object.values(STATE_QUESTIONS).flat()].flatMap(([, qs]) => qs.map(([k, t]) => [k, t])));
+// other countries: a checklist of topics to verify against local law, not a legal screening
+const GENERAL = [
+  ['gen_eia', 'Is this a new site, or are you planning a major expansion?', 'Environmental impact assessment or prior approval'],
+  ['gen_air', 'Does the site have boilers, generators, furnaces, stacks or process emissions?', 'Air emission permits, limits and monitoring'],
+  ['gen_water', 'Does the site discharge wastewater or use groundwater?', 'Discharge and water abstraction permits, limits and testing'],
+  ['gen_hazwaste', 'Does the site produce hazardous waste (oil, solvents, chemicals, batteries, e-waste)?', 'Hazardous waste registration, storage, licensed disposal and records'],
+  ['gen_chem', 'Does the site store or use hazardous chemicals or fuel?', 'Chemical and fuel storage licences, safety data sheets and spill plans'],
+  ['gen_waste', 'Does the site produce solid waste or packaging waste?', 'Waste disposal and producer responsibility rules'],
+  ['gen_noise', 'Could noise or odour affect neighbours?', 'Local noise and nuisance limits'],
+  ['gen_ghg', 'Does a law or customer require you to report energy or greenhouse gas emissions?', 'Energy and emissions reporting duties'],
+];
+const GENERAL_QUESTIONS = [['General environmental topics', GENERAL.map(([k, t]) => [k, t, 'bool'])]];
+
+const LABEL = Object.fromEntries([...GENERAL_QUESTIONS, ...QUESTIONS, ...DE_QUESTIONS, ...Object.values(STATE_QUESTIONS).flat()].flatMap(([, qs]) => qs.map(([k, t]) => [k, t])));
 const RESULT = { applies: ['Applies', 0], needs_info: ['Needs information', 1], not_applicable: ['Does not apply', 2] };
 
 // remembers which facility was open, per client
@@ -97,7 +112,7 @@ export function viewEmsFacility() {
   }
 
   async function draw() {
-    const facilities = ok(await sb.from('facilities').select('id,name,country_code').eq('org_id', orgId).in('country_code', Object.keys(COUNTRIES)).order('name'));
+    const facilities = ok(await sb.from('facilities').select('id,name,country_code').eq('org_id', orgId).order('name'));
     const profiles = ok(await sb.from('ems_facility_profiles').select('facility_id,region_code,attributes').eq('org_id', orgId));
     if (!facilities.some((f) => f.id === chosen.get(orgId))) chosen.set(orgId, facilities[0]?.id);
     const fid = chosen.get(orgId);
@@ -111,16 +126,20 @@ export function viewEmsFacility() {
     }
     if (canWrite) out.push(addForm(!facilities.length));
     else out.push(h('p', { class: 'muted' }, 'Only an owner, admin or member of this client can add facilities or change answers.'));
-    if (fid) {
+    const code = facilities.find((f) => f.id === fid)?.country_code;
+    if (fid && !SCREENED.includes(code)) {
+      const profile = profiles.find((p) => p.facility_id === fid);
+      out.push(questionnaire(fid, code, profile), checklist(profile?.attributes ?? {}));
+    } else if (fid) {
       const [rules, obligations, tasks] = await Promise.all([
         sb.from('ems_rules').select('id,title,citation,criteria,notes,source_url,verified_on,legal_status').then(ok),
         sb.from('ems_obligations').select('id,rule_id,result,assessed_at').eq('facility_id', fid).then(ok),
         sb.from('ems_tasks').select('id,obligation_id,due_date,status').eq('org_id', orgId).order('due_date').then(ok),
       ]);
       const profile = profiles.find((p) => p.facility_id === fid);
-      out.push(questionnaire(fid, facilities.find((f) => f.id === fid).country_code, profile), results(rules, obligations, profile?.attributes ?? {}),
+      out.push(questionnaire(fid, code, profile), results(rules, obligations, profile?.attributes ?? {}),
         canDelete && obligations.length ? h('p', {}, clearScreening(fid, obligations, tasks)) : null, deadlines(rules, obligations, tasks));
-    } else if (!facilities.length && !canWrite) out.push(h('p', { class: 'muted' }, 'No US or German facility has been added.'));
+    } else if (!facilities.length && !canWrite) out.push(h('p', { class: 'muted' }, 'No facility has been added.'));
     body.replaceChildren(...out.filter(Boolean));
   }
 
@@ -128,11 +147,15 @@ export function viewEmsFacility() {
 
   function addForm(open) {
     const name = h('input', { required: true, placeholder: 'e.g. Houston plant' });
-    const country = h('select', {}, Object.entries(COUNTRIES).map(([v, t]) => h('option', { value: v }, t)));
+    const home = S.orgs.find((o) => o.id === orgId)?.country_code;
+    const country = h('select', { required: true }, h('option', { value: '' }, 'Select country…'),
+      COUNTRIES.map(([v, t]) => h('option', { value: v, selected: v === home }, t)));
     const state = h('input', { required: true, placeholder: 'TX', maxlength: 2, pattern: '[A-Za-z]{2}', title: 'Two-letter state code' });
     const stateBox = h('div', { style: 'width:90px' }, h('label', {}, 'State'), state);
     // only US facilities have a state
-    country.addEventListener('change', () => { const us = country.value === 'US'; stateBox.hidden = !us; state.disabled = !us; });
+    const showState = () => { const us = country.value === 'US'; stateBox.hidden = !us; state.disabled = !us; };
+    country.addEventListener('change', showState);
+    showState();
     const button = h('button', { class: 'primary' }, 'Add facility');
     const form = h('form', { class: 'row', style: 'margin-top:8px' },
       h('div', { class: 'grow' }, h('label', {}, 'Facility name'), name),
@@ -160,7 +183,7 @@ export function viewEmsFacility() {
       return h('div', { class: 'grow', style: 'flex-basis:280px' }, h('label', {}, text), el);
     };
     const button = h('button', { class: 'primary', disabled: !canWrite }, 'Save and check');
-    const form = h('form', {}, (country === 'DE' ? DE_QUESTIONS : [...QUESTIONS, ...(STATE_QUESTIONS[profile?.region_code] ?? [])]).map(([title, qs]) => h('fieldset', { style: 'border:1px solid var(--line);border-radius:8px;margin:0 0 10px' },
+    const form = h('form', {}, (!SCREENED.includes(country) ? GENERAL_QUESTIONS : country === 'DE' ? DE_QUESTIONS : [...QUESTIONS, ...(STATE_QUESTIONS[profile?.region_code] ?? [])]).map(([title, qs]) => h('fieldset', { style: 'border:1px solid var(--line);border-radius:8px;margin:0 0 10px' },
       h('legend', {}, title), h('div', { class: 'row' }, qs.map(field)))), button);
     form.addEventListener('submit', act(button, async () => {
       // an empty answer is left out, so the rule shows "Needs information" rather than assuming zero
@@ -171,11 +194,20 @@ export function viewEmsFacility() {
         else attributes[key] = type === 'bool' ? el.value === 'true' : Number(el.value);
       }
       ok(await sb.from('ems_facility_profiles').upsert({ facility_id: fid, org_id: orgId, region_code: profile?.region_code ?? null, attributes, updated_at: new Date().toISOString() }, { onConflict: 'facility_id' }));
-      ok(await sb.rpc('ems_assess_facility', { p_facility: fid }));
+      if (SCREENED.includes(country)) ok(await sb.rpc('ems_assess_facility', { p_facility: fid }));
       await draw();
       tell('Saved and checked.');
     }));
     return h('div', {}, h('p', { class: 'muted', style: 'font-size:13px' }, 'Leave a box empty if you do not know. Enter 0 if the answer is none.'), form);
+  }
+
+  function checklist(answers) {
+    const rows = GENERAL.filter(([k]) => answers[k] !== false);
+    return h('div', {}, h('h3', {}, 'Legal topics to check'),
+      h('p', { class: 'muted', style: 'font-size:13px' }, 'This is a general checklist, not a legal screening. Confirm the actual local laws with a qualified person, then record each one under the ISO 14001 records below.'),
+      rows.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Topic', 'Why it is listed'].map((t) => h('th', {}, t)))),
+        h('tbody', {}, rows.map(([k, , topic]) => h('tr', {}, h('td', {}, topic), h('td', {}, answers[k] === true ? 'You answered Yes' : 'Not answered yet'))))))
+        : h('p', { class: 'muted' }, 'You answered No to every topic. Other local laws may still apply.'));
   }
 
   function results(rules, obligations, answers) {
@@ -232,6 +264,6 @@ export function viewEmsFacility() {
 
   safeDraw();
   return h('div', { class: 'card' }, h('h2', {}, 'Facility environmental obligations'),
-    h('p', { class: 'muted', style: 'margin-top:0;font-size:13px' }, 'A first screening against US federal rules, some Texas rules, and German industrial emissions and reporting rules. Other state and local rules are not included and can be stricter. Have a qualified person confirm the results.'),
+    h('p', { class: 'muted', style: 'margin-top:0;font-size:13px' }, 'Facilities can be in any country. Rule-based legal screening covers US federal rules, some Texas rules, and German industrial emissions and reporting rules. Other countries get a general checklist of topics to verify. Have a qualified person confirm the results.'),
     body, note);
 }
