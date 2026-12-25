@@ -75,6 +75,14 @@ export function findIssues({ period, activities, factors, evidence, todayStr }) 
     }
   }
 
+  // one entry that dwarfs the rest usually means a wrong unit or quantity (works with a single month of data)
+  const counted = activities.filter((a) => !/market/i.test(factor.get(a.factor_id)?.scope2_method ?? ''));
+  const total = counted.reduce((s, a) => s + (+a.co2e_kg || 0), 0);
+  if (counted.length >= 3) for (const a of counted) {
+    const share = (+a.co2e_kg || 0) / total;
+    if (share > 0.75) issues.push({ type: 'unusual', entryId: a.id, text: `${label(a)} is ${Math.floor(share * 100)}% of all emissions in this period. Check the unit and quantity.` });
+  }
+
   // evidence
   for (const a of activities)
     if (+a.quantity > 0 && !evidence?.get(String(a.id))?.length) issues.push({ type: 'evidence', text: `No evidence file: ${label(a)}`, entryId: a.id });
