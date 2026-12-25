@@ -34,6 +34,7 @@ export async function facilityReport(fid) {
     const unread = '<p>These records could not be loaded.</p>';
     const evals = await of('ems_evaluations').catch(() => null);
     const roles = await of('ems_roles').catch(() => null);
+    const [comms, awareness] = await Promise.all(['ems_communications', 'ems_awareness'].map((t) => of(t).catch(() => null)));
     const [scopes, context, risks] = await Promise.all(['ems_scope', 'ems_context', 'ems_risks'].map((t) => of(t).catch(() => null)));
     const KIND = { internal: 'Internal issue', external: 'External issue', party: 'Interested party', risk: 'Risk', opportunity: 'Opportunity' };
     const rule = new Map(rules.map((r) => [r.id, r]));
@@ -64,6 +65,10 @@ ${section('Evaluation of compliance', evals ? table(['Obligation', 'Date', 'Eval
 ${section('Environmental policy', policy ? `<p class="pre">${esc(policy.body)}</p><p>Version ${esc(policy.version)}, approved by ${esc(policy.approved_by)} on ${esc(policy.approved_on)}. Next review ${esc(late(policy.review_date, true))}.</p>` : '<p>No approved policy.</p>')}
 ${section('Roles and responsibilities', roles ? table(['Role', 'Person', 'Responsibilities', 'Assigned'],
   roles.map((x) => [x.role_title, x.person, x.responsibilities, x.assigned_on])) : unread)}
+${section('Awareness', awareness ? table(['Who', 'Date', 'How', 'Topics covered', 'Evidence'],
+  awareness.map((x) => [x.audience, x.briefed_on, x.method, [x.covered_policy && 'Policy', x.covered_aspects && 'Aspects', x.covered_contribution && 'Contribution', x.covered_consequences && 'Consequences'].filter(Boolean).join(', '), x.evidence])) : unread)}
+${section('Communication', comms ? table(['Date', 'Type', 'Topic', 'With whom', 'Reply or outcome'],
+  comms.map((x) => [x.communicated_on, { internal: 'Internal', external: 'Sent outside', received: 'Received' }[x.direction], x.topic, x.audience, x.response])) : unread)}
 ${section('Environmental aspects', table(['Activity', 'Aspect and impact', 'Score', 'Significant', 'Controls'],
   aspects.map((x) => [x.activity, `${x.aspect}: ${x.impact}`, x.severity * x.likelihood, x.significant ? (x.legal_requirement ? 'Yes (legal requirement)' : 'Yes') : 'No', x.controls])))}
 ${section('Objectives and targets', table(['Objective', 'Target', 'Due', 'Status', 'Progress'],

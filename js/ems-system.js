@@ -29,7 +29,7 @@ export function viewEmsSystem() {
   const note = h('p', { role: 'status', style: 'margin:8px 0 0' });
   const tell = (text, bad) => { note.textContent = text; note.style.color = bad ? 'var(--err)' : 'var(--ok)'; };
   let editAspect = null, editAction = null, editObjective = null, editAudit = null, findingFor = null;
-  let editRole = null, editEval = null, editPolicy = null, editReview = null, editTraining = null, editDrill = null, editContext = null, editRisk = null;
+  let editComm = null, editAware = null, editRole = null, editEval = null, editPolicy = null, editReview = null, editTraining = null, editDrill = null, editContext = null, editRisk = null;
 
   // a form that saves once, shows any database error, then redraws
   function form(fields, label, save, ready) {
@@ -81,7 +81,7 @@ export function viewEmsSystem() {
     try {
       // a delete the database does not allow removes no rows and raises no error
       if (!ok(await sb.from(from).delete().eq('id', id).select('id')).length) throw new Error('This record cannot be deleted.');
-      editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editEval = editRole = null;
+      editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editEval = editRole = editComm = editAware = null;
       await draw(); tell('Deleted.');
     } catch (x) { tell('Could not delete: ' + (x.message || x), true); button.disabled = false; }
   } }, 'Delete') : null;
@@ -112,17 +112,19 @@ export function viewEmsSystem() {
     const applying = (obligations ?? []).filter((o) => o.result === 'applies').map((o) => rules.find((x) => x.id === o.rule_id)?.title).filter(Boolean);
     const evals = await extra('ems_evaluations');
     const roles = await extra('ems_roles');
-    const status = isoStatus({ roles, evals, applying, scopes, context, policies, aspects, obligations, tasks, risks, objectives, training, drills, audits, reviews, actions }, today());
+    const [comms, awareness] = await Promise.all([extra('ems_communications'), extra('ems_awareness')]);
+    const status = isoStatus({ comms, awareness, roles, evals, applying, scopes, context, policies, aspects, obligations, tasks, risks, objectives, training, drills, audits, reviews, actions }, today());
     // gives a section an id so the status card can jump to it
     const at = (key, el) => { el.id = `ems-${key}`; return el; };
-    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editContext = editRisk = editEval = editRole = null; tell(''); safeDraw(); } },
+    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editContext = editRisk = editEval = editRole = editComm = editAware = null; tell(''); safeDraw(); } },
       facilities.map((f) => h('option', { value: f.id, selected: f.id === fid }, f.name)));
     body.replaceChildren(h('div', { class: 'row' }, h('div', { style: 'width:360px;max-width:100%' }, h('label', {}, 'Facility'), pick),
       h('button', { onclick: () => facilityReport(fid).catch((x) => tell('Could not make the report: ' + (x.message || x), true)) }, 'Open facility report')),
       statusCard(status),
       ...(scopes && context && risks ? [at('scope', scopeSection(fid, scopes[0])), at('context', contextSection(fid, context))]
         : [h('p', { class: 'muted' }, 'Scope, context and risk records could not be loaded. Check that their database migration has been run.')]),
-      at('policy', policySection(fid, policies)), roles ? at('roles', roleSection(fid, roles)) : h('p', { class: 'muted' }, 'Roles could not be loaded.'), at('aspects', aspectSection(fid, aspects)), ...(risks ? [at('risks', riskSection(fid, risks))] : []), at('objectives', objectiveSection(fid, aspects, objectives)),
+      at('policy', policySection(fid, policies)), roles ? at('roles', roleSection(fid, roles)) : h('p', { class: 'muted' }, 'Roles could not be loaded.'), ...(comms && awareness ? [at('awareness', awarenessSection(fid, awareness)), at('communications', commSection(fid, comms))]
+        : [h('p', { class: 'muted' }, 'Awareness and communication records could not be loaded.')]), at('aspects', aspectSection(fid, aspects)), ...(risks ? [at('risks', riskSection(fid, risks))] : []), at('objectives', objectiveSection(fid, aspects, objectives)),
       at('audits', auditSection(fid, audits, actions)), at('actions', actionSection(fid, aspects, audits, actions)), ...(training && drills ? [at('training', trainingSection(fid, training)), at('emergencies', drillSection(fid, drills))]
         : [h('p', { class: 'muted' }, 'Training and emergency records could not be loaded. Check that their database migration has been run.')]),
       at('reviews', reviewSection(fid, reviews)),
@@ -195,13 +197,13 @@ export function viewEmsSystem() {
         form(fields.map(([k, t, type, options]) => [k, t, type, row[k] ?? options?.[0][0], options]), 'Save', async (v) => {
           if (v.result === 'compliant' && !v.evidence) throw new Error('Say what evidence you checked.');
           if (required.some((k) => !v[k])) throw new Error('Fill in: ' + fields.filter((f) => required.includes(f[0])).map((f) => f[1]).join(', '));
-          for (const [done, next] of [['completed_on', 'renewal_due'], ['last_drill_on', 'next_drill_due'], ['evaluated_on', 'next_due']]) {
+          for (const [done, next] of [['completed_on', 'renewal_due'], ['last_drill_on', 'next_drill_due'], ['evaluated_on', 'next_due'], ['briefed_on'], ['communicated_on']]) {
             if (v[done] > today()) throw new Error('A completed date cannot be in the future.');
             if (v[done] && v[next] && v[next] <= v[done]) throw new Error('The next date must be after the completed date.');
           }
           ok(row.id ? await sb.from(table_).update(v).eq('id', row.id)
             : await sb.from(table_).insert({ ...v, org_id: orgId, facility_id: fid }));
-          editTraining = editDrill = editContext = editRisk = editEval = editRole = null;
+          editTraining = editDrill = editContext = editRisk = editEval = editRole = editComm = editAware = null;
         }, row.id ? null : READY[table_])) : null);
   }
   const dueCell = (date) => h('td', { style: date && date < today() ? 'color:var(--err)' : '' }, date ? date + (date < today() ? ' (overdue)' : '') : 'No date');
@@ -217,6 +219,24 @@ export function viewEmsSystem() {
     fields: [['role_title', 'Role'], ['person', 'Person'], ['responsibilities', 'Responsibilities and authority', 'textarea'],
       ['ensures_conformity', 'Responsible for keeping the system conforming to ISO 14001?', '', YESNO],
       ['reports_performance', 'Reports system performance to top management?', '', YESNO], ['assigned_on', 'Assigned on', 'date']] });
+
+  // yes/no columns are booleans in the database and text in the form lists
+  const asText = (x, keys) => (x ? { ...x, ...Object.fromEntries(keys.map((k) => [k, String(x[k])])) } : {});
+  const COVERED = [['covered_policy', 'Environmental policy'], ['covered_aspects', 'Significant aspects and impacts'],
+    ['covered_contribution', 'Own contribution and benefits of better performance'], ['covered_consequences', 'Consequences of not following requirements']];
+  const awarenessSection = (fid, rows) => register({ fid, rows, name: 'awareness briefing', title: 'Awareness', table_: 'ems_awareness',
+    row: asText(rows.find((x) => x.id === editAware), COVERED.map((c) => c[0])), pick: (id) => { editAware = id; },
+    required: ['audience', 'briefed_on'], heads: ['Who was briefed', 'Date', 'Topics covered', 'Evidence'],
+    cells: (x) => [two(x.audience, x.method), h('td', {}, x.briefed_on), h('td', {}, COVERED.filter((c) => x[c[0]]).map((c) => c[1]).join(', ') || 'None marked'), h('td', {}, x.evidence ?? '')],
+    fields: [['audience', 'Who was briefed'], ['briefed_on', 'Date', 'date'], ['method', 'How'],
+      ...COVERED.map(([k, t]) => [k, `Covered: ${t}?`, '', YESNO]), ['evidence', 'Evidence, e.g. attendance sheet']] });
+  const DIRECTIONS = [['internal', 'Sent inside the organization'], ['external', 'Sent outside'], ['received', 'Received from outside']];
+  const commSection = (fid, rows) => register({ fid, rows, name: 'communication', title: 'Communication', table_: 'ems_communications',
+    row: rows.find((x) => x.id === editComm) ?? {}, pick: (id) => { editComm = id; },
+    required: ['direction', 'topic', 'audience', 'communicated_on'], heads: ['Date', 'Topic', 'With whom', 'Reply or outcome'],
+    cells: (x) => [two(x.communicated_on, DIRECTIONS.find((d) => d[0] === x.direction)?.[1]), two(x.topic, x.method), two(x.audience, x.owner_name), h('td', {}, x.response ?? '')],
+    fields: [['direction', 'Type', '', DIRECTIONS], ['topic', 'What was communicated'], ['audience', 'With whom'], ['method', 'How'],
+      ['communicated_on', 'Date', 'date'], ['owner_name', 'Handled by'], ['response', 'Reply or outcome']] });
 
   const EVAL_RESULTS = [['', 'Choose a result'], ['compliant', 'Compliant'], ['not_compliant', 'Not compliant'], ['not_determined', 'Not yet determined']];
   const evaluationSection = (fid, rows, applying) => {

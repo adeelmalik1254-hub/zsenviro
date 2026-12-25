@@ -33,6 +33,20 @@ export function isoStatus(r, todayStr) {
     return gaps.length ? ['started', `Assign ${gaps.join(', and ')}.`] : ['done', `${x.length} recorded.`];
   }));
 
+  out.push(check('Awareness', 'awareness', r.awareness, (x) => {
+    if (!x.length) return ['missing', 'Record a briefing.'];
+    const full = x.some((v) => recent(v.briefed_on) && v.covered_policy && v.covered_aspects && v.covered_contribution && v.covered_consequences);
+    return full ? ['done', `${x.length} briefing(s) recorded.`] : ['started', 'No briefing in the last 12 months covers all four topics.'];
+  }));
+
+  out.push(check('Communication', 'communications', r.comms, (x) => {
+    if (!x.length) return ['missing', 'Log internal and external communication.'];
+    const waiting = x.filter((c) => c.direction === 'received' && !c.response).length;
+    if (waiting) return ['started', `${waiting} enquiry(ies) with no reply recorded.`];
+    const gaps = ['internal', 'external'].filter((d) => !x.some((c) => c.direction === d && recent(c.communicated_on)));
+    return gaps.length ? ['started', `No ${gaps.join(' or ')} communication in the last 12 months.`] : ['done', `${x.length} recorded.`];
+  }));
+
   out.push(check('Environmental aspects', 'aspects', r.aspects, (x) => {
     if (!x.length) return ['missing', 'Record your activities and their aspects.'];
     const gaps = [];
@@ -111,4 +125,4 @@ export function isoStatus(r, todayStr) {
 }
 
 // parts of the standard the app has no records for
-export const NOT_TRACKED = ['awareness', 'communication', 'document control', 'operational control procedures', 'planning of changes'];
+export const NOT_TRACKED = ['document control', 'operational control procedures', 'planning of changes'];

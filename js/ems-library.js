@@ -19,6 +19,18 @@ export const READY = {
     ['Internal auditor', 'Internal auditor', 'Plan and carry out internal audits impartially and report the findings.', 'false', 'false'],
     ['All employees', 'All employees and contractors', 'Follow environmental instructions and report spills, incidents and concerns.', 'false', 'false'],
   ]),
+  ems_awareness: rows(['audience', 'method'], [
+    ['All employees', 'All employees', 'Team briefing'],
+    ['New starters', 'New starters', 'Induction'],
+    ['Contractors', 'Contractors on site', 'Site induction'],
+  ]),
+  ems_communications: rows(['direction', 'topic', 'audience', 'method'], [
+    ['Policy to staff', 'internal', 'Environmental policy', 'All employees', 'Notice board and briefing'],
+    ['Results to staff', 'internal', 'Progress against environmental objectives', 'All employees', 'Team meeting'],
+    ['Policy on request', 'external', 'Environmental policy', 'Customers and interested parties', 'Email or website'],
+    ['Report to regulator', 'external', 'Required environmental report', 'Environmental regulator', 'Official submission'],
+    ['Enquiry received', 'received', 'Environmental enquiry or complaint', 'Member of the public or customer', 'Phone or email'],
+  ]),
   ems_context: rows(['kind', 'subject', 'detail', 'is_obligation'], [
     ['Internal: ageing equipment', 'internal', 'Ageing equipment', 'Older equipment can use more energy and leak more often.', 'false'],
     ['Internal: staff awareness', 'internal', 'Staff environmental awareness', 'Gaps in awareness can lead to poor waste segregation and spills.', 'false'],
