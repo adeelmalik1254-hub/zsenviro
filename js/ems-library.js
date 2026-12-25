@@ -31,6 +31,22 @@ export const READY = {
     ['Report to regulator', 'external', 'Required environmental report', 'Environmental regulator', 'Official submission'],
     ['Enquiry received', 'received', 'Environmental enquiry or complaint', 'Member of the public or customer', 'Phone or email'],
   ]),
+  ems_controls: rows(['activity', 'procedure', 'criteria'], [
+    ['Refuelling', 'Fuel storage and refuelling', 'Attend every transfer, keep a spill kit at the point and check containment regularly.', 'No leaks; spill kit complete'],
+    ['Waste segregation', 'Waste handling', 'Use labelled containers, store hazardous waste separately and use an authorized collector.', 'No mixed waste; transfer records kept'],
+    ['Vehicle upkeep', 'On-site transport', 'Service vehicles to schedule, avoid idling and record fuel use.', 'Services done on time'],
+    ['Energy use', 'Electricity use', 'Switch off idle equipment and read meters monthly.', 'Monthly reading recorded'],
+    ['Contractors', 'Work by contractors', 'Give site environmental rules before work starts and check them during the work.', 'Rules acknowledged'],
+  ]),
+  ems_changes: rows(['description', 'effects', 'actions'], [
+    ['New equipment', 'New equipment installed', 'Energy use, emissions, noise and waste to be assessed', 'Update aspects, controls and training'],
+    ['New material or chemical', 'New material or chemical introduced', 'Spill, storage and disposal risks to be assessed', 'Obtain safety data sheet and update controls'],
+    ['Law change', 'New or changed legal requirement', 'Compliance obligations to be assessed', 'Update obligations, deadlines and evaluations'],
+  ]),
+  ems_documents: rows(['title'], [
+    ['Policy', 'Environmental policy'], ['Aspects register', 'Environmental aspects register'], ['Legal register', 'Compliance obligations register'],
+    ['Emergency plan', 'Emergency response plan'], ['Audit reports', 'Internal audit reports'], ['Review minutes', 'Management review minutes'], ['Training records', 'Training and awareness records'],
+  ]),
   ems_context: rows(['kind', 'subject', 'detail', 'is_obligation'], [
     ['Internal: ageing equipment', 'internal', 'Ageing equipment', 'Older equipment can use more energy and leak more often.', 'false'],
     ['Internal: staff awareness', 'internal', 'Staff environmental awareness', 'Gaps in awareness can lead to poor waste segregation and spills.', 'false'],

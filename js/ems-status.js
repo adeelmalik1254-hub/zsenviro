@@ -78,6 +78,27 @@ export function isoStatus(r, todayStr) {
     return open ? ['started', `${open} of ${need.length} obligations still to confirm.`] : ['done', `${need.length} evaluated as compliant.`];
   }));
 
+  out.push(check('Operational control', 'controls', r.controls, (x) => {
+    if (!x.length) return ['missing', 'Record how significant activities are controlled.'];
+    const bare = (r.aspects ?? []).filter((a) => a.significant && !x.some((c) => c.aspect_id === a.id)).length;
+    if (bare) return ['started', `${bare} significant aspect(s) without a linked control.`];
+    const late = x.filter((c) => c.review_date && c.review_date < todayStr).length;
+    return late ? ['started', `${late} review(s) overdue.`] : ['done', `${x.length} recorded.`];
+  }));
+
+  out.push(check('Planning of changes', 'changes', r.changes, (x) => {
+    if (!x.length) return ['missing', 'Log planned changes and their environmental effects.'];
+    const open = x.filter((c) => (c.status === 'implemented' && !c.review_result) || (c.status === 'planned' && c.planned_date && c.planned_date < todayStr)).length;
+    return open ? ['started', `${open} change(s) overdue or not reviewed.`] : ['done', `${x.length} recorded.`];
+  }));
+
+  out.push(check('Document control', 'documents', r.documents, (x) => {
+    const current = x.filter((d) => d.status === 'current');
+    if (!current.length) return x.length ? ['started', 'No current document.'] : ['missing', 'List your documents and records.'];
+    const open = current.filter((d) => !d.version || !d.owner_name || !d.review_date || d.review_date < todayStr).length;
+    return open ? ['started', `${open} missing a version, owner or current review date.`] : ['done', `${current.length} current.`];
+  }));
+
   out.push(check('Risks and opportunities', 'risks', r.risks, (x) => (x.length ? ['done', `${x.length} recorded.`] : ['missing', 'Add at least one with a planned action.'])));
 
   out.push(check('Objectives and targets', 'objectives', r.objectives, (x) => {
@@ -125,4 +146,4 @@ export function isoStatus(r, todayStr) {
 }
 
 // parts of the standard the app has no records for
-export const NOT_TRACKED = ['document control', 'operational control procedures', 'planning of changes'];
+export const NOT_TRACKED = ['monitoring and measurement plan', 'continual improvement evidence'];

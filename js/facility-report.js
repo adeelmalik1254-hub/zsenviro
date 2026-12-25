@@ -35,6 +35,7 @@ export async function facilityReport(fid) {
     const evals = await of('ems_evaluations').catch(() => null);
     const roles = await of('ems_roles').catch(() => null);
     const [comms, awareness] = await Promise.all(['ems_communications', 'ems_awareness'].map((t) => of(t).catch(() => null)));
+    const [controls, changes, documents] = await Promise.all(['ems_controls', 'ems_changes', 'ems_documents'].map((t) => of(t).catch(() => null)));
     const [scopes, context, risks] = await Promise.all(['ems_scope', 'ems_context', 'ems_risks'].map((t) => of(t).catch(() => null)));
     const KIND = { internal: 'Internal issue', external: 'External issue', party: 'Interested party', risk: 'Risk', opportunity: 'Opportunity' };
     const rule = new Map(rules.map((r) => [r.id, r]));
@@ -77,6 +78,12 @@ ${section('Internal audits', table(['Audit', 'Auditor', 'Date', 'Status', 'Concl
   audits.map((x) => [join(x.title, x.scope), x.auditor, x.status === 'completed' ? x.completed_date : late(x.planned_date, true), word(x.status), x.conclusion])))}
 ${section('Corrective actions', table(['Problem', 'Root cause', 'Action taken', 'How it was checked', 'Due', 'Status'],
   actions.map((x) => [x.problem, x.root_cause, x.action_taken, x.effectiveness, late(x.due_date, x.status === 'open'), word(x.status)])))}
+${section('Operational control procedures', controls ? table(['Activity', 'Procedure', 'Criteria', 'Owner', 'Next review'],
+  controls.map((x) => [x.activity, x.procedure, x.criteria, x.owner_name, x.review_date])) : unread)}
+${section('Planning of changes', changes ? table(['Change', 'Environmental effects', 'Actions', 'Planned date', 'Status', 'Review result'],
+  changes.map((x) => [x.description, x.effects, x.actions, x.planned_date, { planned: 'Planned', implemented: 'Implemented', cancelled: 'Cancelled' }[x.status], x.review_result])) : unread)}
+${section('Document control', documents ? table(['Document', 'Version', 'Owner', 'Where kept', 'Next review', 'Status'],
+  documents.map((x) => [x.title, x.version, x.owner_name, x.location, x.review_date, { current: 'Current', draft: 'Draft', obsolete: 'Obsolete' }[x.status]])) : unread)}
 ${section('Training and competence', training ? table(['Person', 'Competence', 'Training', 'Completed', 'Renewal due', 'How checked'],
   training.map((x) => [join(x.person, x.job_role), x.competence, x.training, x.completed_on, late(x.renewal_due, true), x.checked_how])) : unread)}
 ${section('Emergency preparedness', drills ? table(['Scenario', 'Response', 'Responsible', 'Last drill', 'Result', 'Next drill'],

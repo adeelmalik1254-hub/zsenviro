@@ -29,7 +29,7 @@ export function viewEmsSystem() {
   const note = h('p', { role: 'status', style: 'margin:8px 0 0' });
   const tell = (text, bad) => { note.textContent = text; note.style.color = bad ? 'var(--err)' : 'var(--ok)'; };
   let editAspect = null, editAction = null, editObjective = null, editAudit = null, findingFor = null;
-  let editComm = null, editAware = null, editRole = null, editEval = null, editPolicy = null, editReview = null, editTraining = null, editDrill = null, editContext = null, editRisk = null;
+  let editDoc = null, editCtl = null, editChange = null, editComm = null, editAware = null, editRole = null, editEval = null, editPolicy = null, editReview = null, editTraining = null, editDrill = null, editContext = null, editRisk = null;
 
   // a form that saves once, shows any database error, then redraws
   function form(fields, label, save, ready) {
@@ -81,7 +81,7 @@ export function viewEmsSystem() {
     try {
       // a delete the database does not allow removes no rows and raises no error
       if (!ok(await sb.from(from).delete().eq('id', id).select('id')).length) throw new Error('This record cannot be deleted.');
-      editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editEval = editRole = editComm = editAware = null;
+      editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editEval = editRole = editComm = editAware = editDoc = editCtl = editChange = null;
       await draw(); tell('Deleted.');
     } catch (x) { tell('Could not delete: ' + (x.message || x), true); button.disabled = false; }
   } }, 'Delete') : null;
@@ -113,10 +113,11 @@ export function viewEmsSystem() {
     const evals = await extra('ems_evaluations');
     const roles = await extra('ems_roles');
     const [comms, awareness] = await Promise.all([extra('ems_communications'), extra('ems_awareness')]);
-    const status = isoStatus({ comms, awareness, roles, evals, applying, scopes, context, policies, aspects, obligations, tasks, risks, objectives, training, drills, audits, reviews, actions }, today());
+    const [documents, controls, changes] = await Promise.all([extra('ems_documents'), extra('ems_controls'), extra('ems_changes')]);
+    const status = isoStatus({ documents, controls, changes, comms, awareness, roles, evals, applying, scopes, context, policies, aspects, obligations, tasks, risks, objectives, training, drills, audits, reviews, actions }, today());
     // gives a section an id so the status card can jump to it
     const at = (key, el) => { el.id = `ems-${key}`; return el; };
-    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editContext = editRisk = editEval = editRole = editComm = editAware = null; tell(''); safeDraw(); } },
+    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editContext = editRisk = editEval = editRole = editComm = editAware = editDoc = editCtl = editChange = null; tell(''); safeDraw(); } },
       facilities.map((f) => h('option', { value: f.id, selected: f.id === fid }, f.name)));
     body.replaceChildren(h('div', { class: 'row' }, h('div', { style: 'width:360px;max-width:100%' }, h('label', {}, 'Facility'), pick),
       h('button', { onclick: () => facilityReport(fid).catch((x) => tell('Could not make the report: ' + (x.message || x), true)) }, 'Open facility report')),
@@ -128,6 +129,8 @@ export function viewEmsSystem() {
       at('audits', auditSection(fid, audits, actions)), at('actions', actionSection(fid, aspects, audits, actions)), ...(training && drills ? [at('training', trainingSection(fid, training)), at('emergencies', drillSection(fid, drills))]
         : [h('p', { class: 'muted' }, 'Training and emergency records could not be loaded. Check that their database migration has been run.')]),
       at('reviews', reviewSection(fid, reviews)),
+      ...(documents && controls && changes ? [at('controls', controlSection(fid, controls, aspects)), at('changes', changeSection(fid, changes)), at('documents', documentSection(fid, documents))]
+        : [h('p', { class: 'muted' }, 'Operational control, change and document records could not be loaded.')]),
       evals ? at('evaluations', evaluationSection(fid, evals, applying)) : h('p', { class: 'muted' }, 'Compliance evaluations could not be loaded.'));
   }
   function statusCard(lines) {
@@ -203,7 +206,7 @@ export function viewEmsSystem() {
           }
           ok(row.id ? await sb.from(table_).update(v).eq('id', row.id)
             : await sb.from(table_).insert({ ...v, org_id: orgId, facility_id: fid }));
-          editTraining = editDrill = editContext = editRisk = editEval = editRole = editComm = editAware = null;
+          editTraining = editDrill = editContext = editRisk = editEval = editRole = editComm = editAware = editDoc = editCtl = editChange = null;
         }, row.id ? null : READY[table_])) : null);
   }
   const dueCell = (date) => h('td', { style: date && date < today() ? 'color:var(--err)' : '' }, date ? date + (date < today() ? ' (overdue)' : '') : 'No date');
@@ -219,6 +222,31 @@ export function viewEmsSystem() {
     fields: [['role_title', 'Role'], ['person', 'Person'], ['responsibilities', 'Responsibilities and authority', 'textarea'],
       ['ensures_conformity', 'Responsible for keeping the system conforming to ISO 14001?', '', YESNO],
       ['reports_performance', 'Reports system performance to top management?', '', YESNO], ['assigned_on', 'Assigned on', 'date']] });
+
+  const controlSection = (fid, rows, aspects) => {
+    const names = new Map(aspects.map((x) => [x.id, x.aspect]));
+    return register({ fid, rows, name: 'operational control', title: 'Operational control procedures', table_: 'ems_controls',
+      row: rows.find((x) => x.id === editCtl) ?? {}, pick: (id) => { editCtl = id; },
+      required: ['activity', 'procedure'], heads: ['Activity', 'Procedure', 'Operating criteria', 'Next review'],
+      cells: (x) => [two(x.activity, [names.get(x.aspect_id), x.owner_name].filter(Boolean).join(', ')), h('td', { style: 'white-space:pre-wrap' }, x.procedure), h('td', {}, x.criteria ?? ''), dueCell(x.review_date)],
+      fields: [['activity', 'Activity'], ['procedure', 'How it is controlled', 'textarea'], ['criteria', 'Operating criteria (what must be true)'],
+        ['aspect_id', 'Related aspect', '', [['', 'None'], ...aspects.map((x) => [x.id, x.aspect + (x.significant ? ' (significant)' : '')])]],
+        ['owner_name', 'Owner'], ['review_date', 'Next review', 'date']] });
+  };
+  const CHANGE_STATES = [['planned', 'Planned'], ['implemented', 'Implemented'], ['cancelled', 'Cancelled']];
+  const changeSection = (fid, rows) => register({ fid, rows, name: 'change', title: 'Planning of changes', table_: 'ems_changes',
+    row: rows.find((x) => x.id === editChange) ?? {}, pick: (id) => { editChange = id; },
+    required: ['description', 'effects'], heads: ['Change', 'Environmental effects and actions', 'Planned date', 'Status'],
+    cells: (x) => [two(x.description, x.owner_name), two(x.effects, x.actions), h('td', {}, x.planned_date ?? ''), two(CHANGE_STATES.find((s) => s[0] === x.status)?.[1], x.review_result)],
+    fields: [['description', 'What is changing'], ['effects', 'Environmental effects considered'], ['actions', 'Actions needed'], ['owner_name', 'Owner'],
+      ['planned_date', 'Planned date', 'date'], ['status', 'Status', '', CHANGE_STATES], ['review_result', 'Result of review after the change']] });
+  const DOC_STATES = [['current', 'Current'], ['draft', 'Draft'], ['obsolete', 'Obsolete']];
+  const documentSection = (fid, rows) => register({ fid, rows, name: 'document', title: 'Document control', table_: 'ems_documents',
+    row: rows.find((x) => x.id === editDoc) ?? {}, pick: (id) => { editDoc = id; },
+    required: ['title'], heads: ['Document or record', 'Version', 'Where kept', 'Next review', 'Status'],
+    cells: (x) => [two(x.title, x.owner_name), two(x.version, x.approved_on && 'Approved ' + x.approved_on), two(x.location, x.retention && 'Keep: ' + x.retention), dueCell(x.review_date), h('td', {}, DOC_STATES.find((s) => s[0] === x.status)?.[1])],
+    fields: [['title', 'Document or record'], ['version', 'Version'], ['owner_name', 'Owner'], ['approved_on', 'Approved on', 'date'], ['review_date', 'Next review', 'date'],
+      ['location', 'Where it is kept'], ['retention', 'How long it is kept'], ['status', 'Status', '', DOC_STATES]] });
 
   // yes/no columns are booleans in the database and text in the form lists
   const asText = (x, keys) => (x ? { ...x, ...Object.fromEntries(keys.map((k) => [k, String(x[k])])) } : {});
