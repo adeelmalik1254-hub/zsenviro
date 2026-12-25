@@ -44,10 +44,16 @@ export function isoStatus(r, todayStr) {
     })())
     : line('Compliance obligations', 'unknown', 'Could not load these records.'));
 
-  out.push(check('Evaluation of compliance', null, r.tasks, (x) => {
-    const done = x.filter((t) => t.status === 'done').length;
-    return done ? ['started', `${done} of ${x.length} deadlines marked done. Record your evaluation separately.`]
-      : ['missing', 'No deadline completed yet, and no evaluation is recorded in the app.'];
+  out.push(check('Evaluation of compliance', 'evaluations', r.evals, (x) => {
+    if (!x.length) return ['missing', 'Evaluate each obligation that applies.'];
+    // the latest evaluation of each obligation is the one that counts
+    const latest = new Map();
+    for (const e of [...x].sort((a, b) => a.evaluated_on.localeCompare(b.evaluated_on))) latest.set(e.obligation, e);
+    const bad = [...latest.values()].filter((e) => e.result === 'not_compliant').length;
+    if (bad) return ['started', `${bad} not compliant. Record a corrective action.`];
+    const need = r.applying?.length ? r.applying : [...latest.keys()];
+    const open = need.filter((t) => { const e = latest.get(t); return !(e && e.result === 'compliant' && recent(e.evaluated_on) && !(e.next_due && e.next_due < todayStr)); }).length;
+    return open ? ['started', `${open} of ${need.length} obligations still to confirm.`] : ['done', `${need.length} evaluated as compliant.`];
   }));
 
   out.push(check('Risks and opportunities', 'risks', r.risks, (x) => (x.length ? ['done', `${x.length} recorded.`] : ['missing', 'Add at least one with a planned action.'])));

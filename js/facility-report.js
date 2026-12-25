@@ -32,6 +32,7 @@ export async function facilityReport(fid) {
     // null means the table could not be read, which the report says instead of "nothing recorded"
     const [training, drills] = await Promise.all(['ems_training', 'ems_emergencies'].map((t) => of(t).catch(() => null)));
     const unread = '<p>These records could not be loaded.</p>';
+    const evals = await of('ems_evaluations').catch(() => null);
     const [scopes, context, risks] = await Promise.all(['ems_scope', 'ems_context', 'ems_risks'].map((t) => of(t).catch(() => null)));
     const KIND = { internal: 'Internal issue', external: 'External issue', party: 'Interested party', risk: 'Risk', opportunity: 'Opportunity' };
     const rule = new Map(rules.map((r) => [r.id, r]));
@@ -57,6 +58,8 @@ ${section('Risks and opportunities', risks ? table(['Type', 'Description', 'Plan
 ${section('Legal screening', (assessed ? `<p>Last checked ${esc(assessed.slice(0, 10))}.</p>` : '') + table(['Rule', 'Citation', 'Result'],
   obligations.map((o) => [rule.get(o.rule_id)?.title, rule.get(o.rule_id)?.citation, word(o.result)])))}
 ${section('Legal deadlines', table(['Due', 'Rule', 'Status'], due.map((t) => [late(t.due_date, t.status === 'open'), rule.get(ob.get(t.obligation_id).rule_id)?.title, word(t.status)])))}
+${section('Evaluation of compliance', evals ? table(['Obligation', 'Date', 'Evaluated by', 'Result', 'Evidence', 'Next due'],
+  evals.map((x) => [x.obligation, x.evaluated_on, x.evaluator, { compliant: 'Compliant', not_compliant: 'Not compliant', not_determined: 'Not yet determined' }[x.result], x.evidence, late(x.next_due, true)])) : unread)}
 ${section('Environmental policy', policy ? `<p class="pre">${esc(policy.body)}</p><p>Version ${esc(policy.version)}, approved by ${esc(policy.approved_by)} on ${esc(policy.approved_on)}. Next review ${esc(late(policy.review_date, true))}.</p>` : '<p>No approved policy.</p>')}
 ${section('Environmental aspects', table(['Activity', 'Aspect and impact', 'Score', 'Significant', 'Controls'],
   aspects.map((x) => [x.activity, `${x.aspect}: ${x.impact}`, x.severity * x.likelihood, x.significant ? (x.legal_requirement ? 'Yes (legal requirement)' : 'Yes') : 'No', x.controls])))}
