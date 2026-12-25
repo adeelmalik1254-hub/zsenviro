@@ -47,6 +47,20 @@ export const READY = {
     ['Policy', 'Environmental policy'], ['Aspects register', 'Environmental aspects register'], ['Legal register', 'Compliance obligations register'],
     ['Emergency plan', 'Emergency response plan'], ['Audit reports', 'Internal audit reports'], ['Review minutes', 'Management review minutes'], ['Training records', 'Training and awareness records'],
   ]),
+  ems_monitoring: rows(['parameter', 'method', 'frequency'], [
+    ['Electricity', 'Electricity consumption (kWh)', 'Meter readings or bills', 'Monthly'],
+    ['Fuel', 'Diesel and petrol consumption (litres)', 'Purchase records', 'Monthly'],
+    ['Water', 'Water consumption', 'Meter readings or bills', 'Monthly'],
+    ['Waste', 'Waste by type', 'Waste transfer records', 'Monthly'],
+    ['Wastewater', 'Wastewater discharge quality', 'Laboratory sampling', 'Quarterly'],
+    ['Emissions', 'Greenhouse gas emissions (tCO2e)', 'Inventory calculation from activity data', 'Annually'],
+  ]),
+  ems_improvements: rows(['description', 'source'], [
+    ['Energy saving', 'Reduce energy use', 'Monitoring results'],
+    ['Audit follow-up', 'Improvement from an internal audit', 'Internal audit'],
+    ['Review action', 'Improvement decided at management review', 'Management review'],
+    ['Waste reduction', 'Reduce waste sent to landfill', 'Environmental objective'],
+  ]),
   ems_context: rows(['kind', 'subject', 'detail', 'is_obligation'], [
     ['Internal: ageing equipment', 'internal', 'Ageing equipment', 'Older equipment can use more energy and leak more often.', 'false'],
     ['Internal: staff awareness', 'internal', 'Staff environmental awareness', 'Gaps in awareness can lead to poor waste segregation and spills.', 'false'],

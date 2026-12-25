@@ -120,6 +120,18 @@ export function isoStatus(r, todayStr) {
   }));
 
   const audited = r.audits?.filter((a) => a.status === 'completed' && recent(a.completed_date)).map((a) => a.completed_date).sort().pop();
+  out.push(check('Monitoring and measurement', 'monitoring', r.monitoring, (x) => {
+    if (!x.length) return ['missing', 'List what you measure, how and how often.'];
+    const open = x.filter((m) => !m.last_measured_on || !m.last_result || (m.next_due && m.next_due < todayStr)).length;
+    return open ? ['started', `${open} without a current result.`] : ['done', `${x.length} measured.`];
+  }));
+
+  out.push(check('Continual improvement', 'improvements', r.improvements, (x) => {
+    if (!x.length) return ['missing', 'Record improvements and their results.'];
+    return x.some((i) => i.status === 'completed' && recent(i.completed_on) && i.result) ? ['done', `${x.length} recorded.`]
+      : ['started', 'No completed improvement with a result in the last 12 months.'];
+  }));
+
   out.push(check('Internal audit', 'audits', r.audits, (x) => {
     if (x.some((a) => a.status === 'planned' && a.completed_date)) return ['started', 'A planned audit has a completion date. Correct it.'];
     if (audited) return ['done', `Completed ${audited}.`];
@@ -144,6 +156,3 @@ export function isoStatus(r, todayStr) {
 
   return out;
 }
-
-// parts of the standard the app has no records for
-export const NOT_TRACKED = ['monitoring and measurement plan', 'continual improvement evidence'];

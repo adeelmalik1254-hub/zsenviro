@@ -36,6 +36,7 @@ export async function facilityReport(fid) {
     const roles = await of('ems_roles').catch(() => null);
     const [comms, awareness] = await Promise.all(['ems_communications', 'ems_awareness'].map((t) => of(t).catch(() => null)));
     const [controls, changes, documents] = await Promise.all(['ems_controls', 'ems_changes', 'ems_documents'].map((t) => of(t).catch(() => null)));
+    const [monitoring, improvements] = await Promise.all(['ems_monitoring', 'ems_improvements'].map((t) => of(t).catch(() => null)));
     const [scopes, context, risks] = await Promise.all(['ems_scope', 'ems_context', 'ems_risks'].map((t) => of(t).catch(() => null)));
     const KIND = { internal: 'Internal issue', external: 'External issue', party: 'Interested party', risk: 'Risk', opportunity: 'Opportunity' };
     const rule = new Map(rules.map((r) => [r.id, r]));
@@ -84,6 +85,10 @@ ${section('Planning of changes', changes ? table(['Change', 'Environmental effec
   changes.map((x) => [x.description, x.effects, x.actions, x.planned_date, { planned: 'Planned', implemented: 'Implemented', cancelled: 'Cancelled' }[x.status], x.review_result])) : unread)}
 ${section('Document control', documents ? table(['Document', 'Version', 'Owner', 'Where kept', 'Next review', 'Status'],
   documents.map((x) => [x.title, x.version, x.owner_name, x.location, x.review_date, { current: 'Current', draft: 'Draft', obsolete: 'Obsolete' }[x.status]])) : unread)}
+${section('Monitoring and measurement', monitoring ? table(['What', 'Method', 'How often', 'Last measured', 'Result', 'Next due'],
+  monitoring.map((x) => [x.parameter, x.method, x.frequency, x.last_measured_on, x.last_result, x.next_due])) : unread)}
+${section('Continual improvement', improvements ? table(['Improvement', 'Came from', 'Status', 'Completed', 'Result'],
+  improvements.map((x) => [x.description, x.source, { planned: 'Planned', completed: 'Completed', dropped: 'Dropped' }[x.status], x.completed_on, x.result])) : unread)}
 ${section('Training and competence', training ? table(['Person', 'Competence', 'Training', 'Completed', 'Renewal due', 'How checked'],
   training.map((x) => [join(x.person, x.job_role), x.competence, x.training, x.completed_on, late(x.renewal_due, true), x.checked_how])) : unread)}
 ${section('Emergency preparedness', drills ? table(['Scenario', 'Response', 'Responsible', 'Last drill', 'Result', 'Next drill'],

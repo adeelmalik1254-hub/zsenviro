@@ -4,7 +4,7 @@
 import { S, fmt, h, sb, today } from './core.js';
 import { facilityReport } from './facility-report.js';
 import { READY } from './ems-library.js';
-import { NOT_TRACKED, isoStatus } from './ems-status.js';
+import { isoStatus } from './ems-status.js';
 
 const CONDITIONS = [['normal', 'Normal operation'], ['abnormal', 'Abnormal (start-up, maintenance)'], ['emergency', 'Emergency']];
 const SOURCES = [['audit', 'Audit'], ['incident', 'Incident'], ['inspection', 'Inspection'], ['complaint', 'Complaint'], ['observation', 'Observation']];
@@ -29,7 +29,7 @@ export function viewEmsSystem() {
   const note = h('p', { role: 'status', style: 'margin:8px 0 0' });
   const tell = (text, bad) => { note.textContent = text; note.style.color = bad ? 'var(--err)' : 'var(--ok)'; };
   let editAspect = null, editAction = null, editObjective = null, editAudit = null, findingFor = null;
-  let editDoc = null, editCtl = null, editChange = null, editComm = null, editAware = null, editRole = null, editEval = null, editPolicy = null, editReview = null, editTraining = null, editDrill = null, editContext = null, editRisk = null;
+  let editMon = null, editImp = null, editDoc = null, editCtl = null, editChange = null, editComm = null, editAware = null, editRole = null, editEval = null, editPolicy = null, editReview = null, editTraining = null, editDrill = null, editContext = null, editRisk = null;
 
   // a form that saves once, shows any database error, then redraws
   function form(fields, label, save, ready) {
@@ -81,7 +81,7 @@ export function viewEmsSystem() {
     try {
       // a delete the database does not allow removes no rows and raises no error
       if (!ok(await sb.from(from).delete().eq('id', id).select('id')).length) throw new Error('This record cannot be deleted.');
-      editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editEval = editRole = editComm = editAware = editDoc = editCtl = editChange = null;
+      editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editEval = editRole = editComm = editAware = editDoc = editCtl = editChange = editMon = editImp = null;
       await draw(); tell('Deleted.');
     } catch (x) { tell('Could not delete: ' + (x.message || x), true); button.disabled = false; }
   } }, 'Delete') : null;
@@ -113,11 +113,12 @@ export function viewEmsSystem() {
     const evals = await extra('ems_evaluations');
     const roles = await extra('ems_roles');
     const [comms, awareness] = await Promise.all([extra('ems_communications'), extra('ems_awareness')]);
+    const [monitoring, improvements] = await Promise.all([extra('ems_monitoring'), extra('ems_improvements')]);
     const [documents, controls, changes] = await Promise.all([extra('ems_documents'), extra('ems_controls'), extra('ems_changes')]);
-    const status = isoStatus({ documents, controls, changes, comms, awareness, roles, evals, applying, scopes, context, policies, aspects, obligations, tasks, risks, objectives, training, drills, audits, reviews, actions }, today());
+    const status = isoStatus({ monitoring, improvements, documents, controls, changes, comms, awareness, roles, evals, applying, scopes, context, policies, aspects, obligations, tasks, risks, objectives, training, drills, audits, reviews, actions }, today());
     // gives a section an id so the status card can jump to it
     const at = (key, el) => { el.id = `ems-${key}`; return el; };
-    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editContext = editRisk = editEval = editRole = editComm = editAware = editDoc = editCtl = editChange = null; tell(''); safeDraw(); } },
+    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editContext = editRisk = editEval = editRole = editComm = editAware = editDoc = editCtl = editChange = editMon = editImp = null; tell(''); safeDraw(); } },
       facilities.map((f) => h('option', { value: f.id, selected: f.id === fid }, f.name)));
     body.replaceChildren(h('div', { class: 'row' }, h('div', { style: 'width:360px;max-width:100%' }, h('label', {}, 'Facility'), pick),
       h('button', { onclick: () => facilityReport(fid).catch((x) => tell('Could not make the report: ' + (x.message || x), true)) }, 'Open facility report')),
@@ -131,6 +132,8 @@ export function viewEmsSystem() {
       at('reviews', reviewSection(fid, reviews)),
       ...(documents && controls && changes ? [at('controls', controlSection(fid, controls, aspects)), at('changes', changeSection(fid, changes)), at('documents', documentSection(fid, documents))]
         : [h('p', { class: 'muted' }, 'Operational control, change and document records could not be loaded.')]),
+      ...(monitoring && improvements ? [at('monitoring', monitoringSection(fid, monitoring)), at('improvements', improvementSection(fid, improvements))]
+        : [h('p', { class: 'muted' }, 'Monitoring and improvement records could not be loaded.')]),
       evals ? at('evaluations', evaluationSection(fid, evals, applying)) : h('p', { class: 'muted' }, 'Compliance evaluations could not be loaded.'));
   }
   function statusCard(lines) {
@@ -143,7 +146,7 @@ export function viewEmsSystem() {
         h('td', { style: `color:${mark[x.state][1]};font-weight:600` }, mark[x.state][0]),
         h('td', {}, x.note),
         h('td', {}, x.target ? h('button', { class: 'link', onclick: () => document.getElementById(`ems-${x.target}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, 'go') : null)))),
-      h('p', { class: 'muted', style: 'font-size:12px' }, `Not tracked in the app: ${NOT_TRACKED.join(', ')}. This card shows record progress only. It is not an audit or certification result.`));
+      h('p', { class: 'muted', style: 'font-size:12px' }, 'This card checks that records exist and pass simple rules. It does not cover every detail of ISO 14001 and is not an audit or certification result.'));
   }
   const safeDraw = () => draw().catch((x) => body.replaceChildren(h('p', { class: 'muted' }, 'Could not load the records: ' + (x.message || x))));
 
@@ -199,14 +202,15 @@ export function viewEmsSystem() {
       canWrite ? h('details', { open: !!row.id }, h('summary', {}, (row.id ? 'Update ' : 'Add ') + name),
         form(fields.map(([k, t, type, options]) => [k, t, type, row[k] ?? options?.[0][0], options]), 'Save', async (v) => {
           if (v.result === 'compliant' && !v.evidence) throw new Error('Say what evidence you checked.');
+          if (v.status === 'completed' && table_ === 'ems_improvements' && !(v.completed_on && v.result)) throw new Error('Enter the completion date and the result.');
           if (required.some((k) => !v[k])) throw new Error('Fill in: ' + fields.filter((f) => required.includes(f[0])).map((f) => f[1]).join(', '));
-          for (const [done, next] of [['completed_on', 'renewal_due'], ['last_drill_on', 'next_drill_due'], ['evaluated_on', 'next_due'], ['briefed_on'], ['communicated_on']]) {
+          for (const [done, next] of [['completed_on', 'renewal_due'], ['last_drill_on', 'next_drill_due'], ['evaluated_on', 'next_due'], ['briefed_on'], ['communicated_on'], ['last_measured_on', 'next_due'], ['completed_on']]) {
             if (v[done] > today()) throw new Error('A completed date cannot be in the future.');
             if (v[done] && v[next] && v[next] <= v[done]) throw new Error('The next date must be after the completed date.');
           }
           ok(row.id ? await sb.from(table_).update(v).eq('id', row.id)
             : await sb.from(table_).insert({ ...v, org_id: orgId, facility_id: fid }));
-          editTraining = editDrill = editContext = editRisk = editEval = editRole = editComm = editAware = editDoc = editCtl = editChange = null;
+          editTraining = editDrill = editContext = editRisk = editEval = editRole = editComm = editAware = editDoc = editCtl = editChange = editMon = editImp = null;
         }, row.id ? null : READY[table_])) : null);
   }
   const dueCell = (date) => h('td', { style: date && date < today() ? 'color:var(--err)' : '' }, date ? date + (date < today() ? ' (overdue)' : '') : 'No date');
@@ -247,6 +251,22 @@ export function viewEmsSystem() {
     cells: (x) => [two(x.title, x.owner_name), two(x.version, x.approved_on && 'Approved ' + x.approved_on), two(x.location, x.retention && 'Keep: ' + x.retention), dueCell(x.review_date), h('td', {}, DOC_STATES.find((s) => s[0] === x.status)?.[1])],
     fields: [['title', 'Document or record'], ['version', 'Version'], ['owner_name', 'Owner'], ['approved_on', 'Approved on', 'date'], ['review_date', 'Next review', 'date'],
       ['location', 'Where it is kept'], ['retention', 'How long it is kept'], ['status', 'Status', '', DOC_STATES]] });
+
+  const monitoringSection = (fid, rows) => register({ fid, rows, name: 'monitoring item', title: 'Monitoring and measurement', table_: 'ems_monitoring',
+    row: rows.find((x) => x.id === editMon) ?? {}, pick: (id) => { editMon = id; },
+    required: ['parameter', 'method', 'frequency'], heads: ['What is measured', 'Method and frequency', 'Last result', 'Next due'],
+    cells: (x) => [two(x.parameter, [x.criteria && 'Criteria: ' + x.criteria, x.owner_name].filter(Boolean).join(', ')),
+      two(x.method, [x.frequency, x.equipment_check].filter(Boolean).join(', ')), two(x.last_result ?? 'None yet', x.last_measured_on), dueCell(x.next_due)],
+    fields: [['parameter', 'What is measured'], ['method', 'Method'], ['frequency', 'How often'], ['criteria', 'Criteria or limit'],
+      ['equipment_check', 'Equipment calibration or check'], ['owner_name', 'Owner'], ['last_measured_on', 'Last measured', 'date'],
+      ['last_result', 'Result and what it shows'], ['next_due', 'Next due', 'date']] });
+  const IMP_STATES = [['planned', 'Planned'], ['completed', 'Completed'], ['dropped', 'Dropped']];
+  const improvementSection = (fid, rows) => register({ fid, rows, name: 'improvement', title: 'Continual improvement', table_: 'ems_improvements',
+    row: rows.find((x) => x.id === editImp) ?? {}, pick: (id) => { editImp = id; },
+    required: ['description'], heads: ['Improvement', 'Came from', 'Status', 'Result achieved'],
+    cells: (x) => [two(x.description, x.owner_name), h('td', {}, x.source ?? ''), two(IMP_STATES.find((s) => s[0] === x.status)?.[1], x.completed_on), h('td', {}, x.result ?? '')],
+    fields: [['description', 'Improvement'], ['source', 'Came from, e.g. audit or review'], ['owner_name', 'Owner'], ['status', 'Status', '', IMP_STATES],
+      ['completed_on', 'Completed on', 'date'], ['result', 'Result achieved (needed when completed)']] });
 
   // yes/no columns are booleans in the database and text in the form lists
   const asText = (x, keys) => (x ? { ...x, ...Object.fromEntries(keys.map((k) => [k, String(x[k])])) } : {});
