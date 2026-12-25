@@ -33,6 +33,7 @@ export async function facilityReport(fid) {
     const [training, drills] = await Promise.all(['ems_training', 'ems_emergencies'].map((t) => of(t).catch(() => null)));
     const unread = '<p>These records could not be loaded.</p>';
     const evals = await of('ems_evaluations').catch(() => null);
+    const roles = await of('ems_roles').catch(() => null);
     const [scopes, context, risks] = await Promise.all(['ems_scope', 'ems_context', 'ems_risks'].map((t) => of(t).catch(() => null)));
     const KIND = { internal: 'Internal issue', external: 'External issue', party: 'Interested party', risk: 'Risk', opportunity: 'Opportunity' };
     const rule = new Map(rules.map((r) => [r.id, r]));
@@ -61,6 +62,8 @@ ${section('Legal deadlines', table(['Due', 'Rule', 'Status'], due.map((t) => [la
 ${section('Evaluation of compliance', evals ? table(['Obligation', 'Date', 'Evaluated by', 'Result', 'Evidence', 'Next due'],
   evals.map((x) => [x.obligation, x.evaluated_on, x.evaluator, { compliant: 'Compliant', not_compliant: 'Not compliant', not_determined: 'Not yet determined' }[x.result], x.evidence, late(x.next_due, true)])) : unread)}
 ${section('Environmental policy', policy ? `<p class="pre">${esc(policy.body)}</p><p>Version ${esc(policy.version)}, approved by ${esc(policy.approved_by)} on ${esc(policy.approved_on)}. Next review ${esc(late(policy.review_date, true))}.</p>` : '<p>No approved policy.</p>')}
+${section('Roles and responsibilities', roles ? table(['Role', 'Person', 'Responsibilities', 'Assigned'],
+  roles.map((x) => [x.role_title, x.person, x.responsibilities, x.assigned_on])) : unread)}
 ${section('Environmental aspects', table(['Activity', 'Aspect and impact', 'Score', 'Significant', 'Controls'],
   aspects.map((x) => [x.activity, `${x.aspect}: ${x.impact}`, x.severity * x.likelihood, x.significant ? (x.legal_requirement ? 'Yes (legal requirement)' : 'Yes') : 'No', x.controls])))}
 ${section('Objectives and targets', table(['Objective', 'Target', 'Due', 'Status', 'Progress'],

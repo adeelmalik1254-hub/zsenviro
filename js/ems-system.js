@@ -29,7 +29,7 @@ export function viewEmsSystem() {
   const note = h('p', { role: 'status', style: 'margin:8px 0 0' });
   const tell = (text, bad) => { note.textContent = text; note.style.color = bad ? 'var(--err)' : 'var(--ok)'; };
   let editAspect = null, editAction = null, editObjective = null, editAudit = null, findingFor = null;
-  let editEval = null, editPolicy = null, editReview = null, editTraining = null, editDrill = null, editContext = null, editRisk = null;
+  let editRole = null, editEval = null, editPolicy = null, editReview = null, editTraining = null, editDrill = null, editContext = null, editRisk = null;
 
   // a form that saves once, shows any database error, then redraws
   function form(fields, label, save, ready) {
@@ -81,7 +81,7 @@ export function viewEmsSystem() {
     try {
       // a delete the database does not allow removes no rows and raises no error
       if (!ok(await sb.from(from).delete().eq('id', id).select('id')).length) throw new Error('This record cannot be deleted.');
-      editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editEval = null;
+      editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editEval = editRole = null;
       await draw(); tell('Deleted.');
     } catch (x) { tell('Could not delete: ' + (x.message || x), true); button.disabled = false; }
   } }, 'Delete') : null;
@@ -111,17 +111,18 @@ export function viewEmsSystem() {
     const rules = await sb.from('ems_rules').select('id,title').then(ok).catch(() => []);
     const applying = (obligations ?? []).filter((o) => o.result === 'applies').map((o) => rules.find((x) => x.id === o.rule_id)?.title).filter(Boolean);
     const evals = await extra('ems_evaluations');
-    const status = isoStatus({ evals, applying, scopes, context, policies, aspects, obligations, tasks, risks, objectives, training, drills, audits, reviews, actions }, today());
+    const roles = await extra('ems_roles');
+    const status = isoStatus({ roles, evals, applying, scopes, context, policies, aspects, obligations, tasks, risks, objectives, training, drills, audits, reviews, actions }, today());
     // gives a section an id so the status card can jump to it
     const at = (key, el) => { el.id = `ems-${key}`; return el; };
-    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editContext = editRisk = editEval = null; tell(''); safeDraw(); } },
+    const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editContext = editRisk = editEval = editRole = null; tell(''); safeDraw(); } },
       facilities.map((f) => h('option', { value: f.id, selected: f.id === fid }, f.name)));
     body.replaceChildren(h('div', { class: 'row' }, h('div', { style: 'width:360px;max-width:100%' }, h('label', {}, 'Facility'), pick),
       h('button', { onclick: () => facilityReport(fid).catch((x) => tell('Could not make the report: ' + (x.message || x), true)) }, 'Open facility report')),
       statusCard(status),
       ...(scopes && context && risks ? [at('scope', scopeSection(fid, scopes[0])), at('context', contextSection(fid, context))]
         : [h('p', { class: 'muted' }, 'Scope, context and risk records could not be loaded. Check that their database migration has been run.')]),
-      at('policy', policySection(fid, policies)), at('aspects', aspectSection(fid, aspects)), ...(risks ? [at('risks', riskSection(fid, risks))] : []), at('objectives', objectiveSection(fid, aspects, objectives)),
+      at('policy', policySection(fid, policies)), roles ? at('roles', roleSection(fid, roles)) : h('p', { class: 'muted' }, 'Roles could not be loaded.'), at('aspects', aspectSection(fid, aspects)), ...(risks ? [at('risks', riskSection(fid, risks))] : []), at('objectives', objectiveSection(fid, aspects, objectives)),
       at('audits', auditSection(fid, audits, actions)), at('actions', actionSection(fid, aspects, audits, actions)), ...(training && drills ? [at('training', trainingSection(fid, training)), at('emergencies', drillSection(fid, drills))]
         : [h('p', { class: 'muted' }, 'Training and emergency records could not be loaded. Check that their database migration has been run.')]),
       at('reviews', reviewSection(fid, reviews)),
@@ -200,11 +201,22 @@ export function viewEmsSystem() {
           }
           ok(row.id ? await sb.from(table_).update(v).eq('id', row.id)
             : await sb.from(table_).insert({ ...v, org_id: orgId, facility_id: fid }));
-          editTraining = editDrill = editContext = editRisk = editEval = null;
+          editTraining = editDrill = editContext = editRisk = editEval = editRole = null;
         }, row.id ? null : READY[table_])) : null);
   }
   const dueCell = (date) => h('td', { style: date && date < today() ? 'color:var(--err)' : '' }, date ? date + (date < today() ? ' (overdue)' : '') : 'No date');
   const two = (main, sub) => h('td', {}, main ?? '', h('div', { class: 'muted' }, sub ?? ''));
+
+  const roleSection = (fid, rows) => register({ fid, rows: rows.map((x) => ({ ...x, ensures_conformity: String(x.ensures_conformity), reports_performance: String(x.reports_performance) })),
+    name: 'role', title: 'Roles and responsibilities', table_: 'ems_roles',
+    row: ((x) => (x ? { ...x, ensures_conformity: String(x.ensures_conformity), reports_performance: String(x.reports_performance) } : {}))(rows.find((x) => x.id === editRole)),
+    pick: (id) => { editRole = id; },
+    required: ['role_title', 'responsibilities'], heads: ['Role', 'Responsibilities', 'Ensures the system meets ISO 14001', 'Reports performance to top management'],
+    cells: (x) => [two(x.role_title, x.person || 'No person named'), two(x.responsibilities, x.assigned_on && 'Assigned ' + x.assigned_on),
+      h('td', {}, x.ensures_conformity === 'true' ? 'Yes' : 'No'), h('td', {}, x.reports_performance === 'true' ? 'Yes' : 'No')],
+    fields: [['role_title', 'Role'], ['person', 'Person'], ['responsibilities', 'Responsibilities and authority', 'textarea'],
+      ['ensures_conformity', 'Responsible for keeping the system conforming to ISO 14001?', '', YESNO],
+      ['reports_performance', 'Reports system performance to top management?', '', YESNO], ['assigned_on', 'Assigned on', 'date']] });
 
   const EVAL_RESULTS = [['', 'Choose a result'], ['compliant', 'Compliant'], ['not_compliant', 'Not compliant'], ['not_determined', 'Not yet determined']];
   const evaluationSection = (fid, rows, applying) => {

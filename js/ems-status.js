@@ -25,6 +25,14 @@ export function isoStatus(r, todayStr) {
     return ['done', `Version ${p.version} approved.`];
   }));
 
+  out.push(check('Roles and responsibilities', 'roles', r.roles, (x) => {
+    if (!x.length) return ['missing', 'Assign environmental roles.'];
+    const gaps = [];
+    if (!x.some((v) => v.ensures_conformity && v.person)) gaps.push('a named person to keep the system conforming');
+    if (!x.some((v) => v.reports_performance && v.person)) gaps.push('a named person to report performance to top management');
+    return gaps.length ? ['started', `Assign ${gaps.join(', and ')}.`] : ['done', `${x.length} recorded.`];
+  }));
+
   out.push(check('Environmental aspects', 'aspects', r.aspects, (x) => {
     if (!x.length) return ['missing', 'Record your activities and their aspects.'];
     const gaps = [];
@@ -103,4 +111,4 @@ export function isoStatus(r, todayStr) {
 }
 
 // parts of the standard the app has no records for
-export const NOT_TRACKED = ['roles and responsibilities', 'awareness', 'communication', 'document control', 'operational control procedures', 'planning of changes'];
+export const NOT_TRACKED = ['awareness', 'communication', 'document control', 'operational control procedures', 'planning of changes'];

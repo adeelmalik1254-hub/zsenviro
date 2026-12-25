@@ -12,6 +12,13 @@ export const READY = {
     ['Standard policy', 'We are committed to protecting the environment, including preventing pollution. We will meet our legal and other compliance obligations, set environmental objectives, and continually improve our environmental management system to improve our environmental performance. This policy applies to everyone working on our behalf and is available to interested parties.'],
     ['Manufacturing policy', 'We are committed to protecting the environment and preventing pollution from our production activities. We will use energy, water and materials carefully, reduce waste, control emissions and discharges, meet our compliance obligations, and continually improve our environmental management system and performance.'],
   ]),
+  ems_roles: rows(['role_title', 'responsibilities', 'ensures_conformity', 'reports_performance'], [
+    ['Top management', 'Top management', 'Approve the policy and objectives, provide resources, hold management reviews and remain accountable for the system.', 'false', 'false'],
+    ['Environment manager', 'Environment manager', 'Keep the management system conforming to ISO 14001, track obligations, objectives and actions, and report performance to top management.', 'true', 'true'],
+    ['Site supervisor', 'Site supervisor', 'Apply operational controls, respond to spills and report problems.', 'false', 'false'],
+    ['Internal auditor', 'Internal auditor', 'Plan and carry out internal audits impartially and report the findings.', 'false', 'false'],
+    ['All employees', 'All employees and contractors', 'Follow environmental instructions and report spills, incidents and concerns.', 'false', 'false'],
+  ]),
   ems_context: rows(['kind', 'subject', 'detail', 'is_obligation'], [
     ['Internal: ageing equipment', 'internal', 'Ageing equipment', 'Older equipment can use more energy and leak more often.', 'false'],
     ['Internal: staff awareness', 'internal', 'Staff environmental awareness', 'Gaps in awareness can lead to poor waste segregation and spills.', 'false'],
