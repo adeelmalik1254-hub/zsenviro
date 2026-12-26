@@ -72,20 +72,61 @@ export function viewBreakdown() {
       h('span', { class: 'num' }, `${fmt(v.kg / 1000, 3)} t`))) : h('p', { class: 'muted' }, 'No entries yet.'));
 }
 
+// older factors use a second category name for the same thing
+const CATEGORY_ALIAS = { purchased_goods: 'purchased_goods_and_services', waste: 'waste_generated' };
+const categoryOf = (f) => CATEGORY_ALIAS[f.category] ?? f.category ?? 'other';
+const words = (t) => String(t ?? '').replaceAll('_', ' ');
+const factorLabel = (f) => `${words(f.activity_type)} (${f.unit})${f.scope2_method ? ' - ' + f.scope2_method : ''}${f.country_code ? ' - ' + f.country_code : ''} | ${fmt(f.kg_co2e_per_unit, 4)}${f.gwp_basis ? ' (' + f.gwp_basis + ')' : ''} | ${String(f.source).slice(0, 34)}`;
+
+// every typed word must appear somewhere in the factor's name, unit, method, country or source
+export function filterFactors(list, category, search) {
+  const terms = words(search).toLowerCase().split(/\s+/).filter(Boolean);
+  return list.filter((f) => {
+    if (category && categoryOf(f) !== category) return false;
+    const text = words(`${f.activity_type} ${f.unit} ${f.scope2_method ?? ''} ${f.country_code ?? ''} ${f.source ?? ''}`).toLowerCase();
+    return terms.every((t) => text.includes(t));
+  });
+}
+
 export function viewEntryForm() {
   const cur = S.periods.find((p) => p.id === S.periodId);
   const locked = cur?.status === 'locked';
   const F = S.form;
-  const options = S.factors.filter((f) => f.scope === Number(F.scope));
-  if (!options.find((f) => f.id === F.factorId)) F.factorId = options[0]?.id ?? '';
-  const factor = options.find((f) => f.id === F.factorId);
+  const inScope = S.factors.filter((f) => f.scope === Number(F.scope));
+  const categories = [...new Set(inScope.map(categoryOf))].sort();
+  if (!categories.includes(F.category)) F.category = '';
 
-  const scopeSel = h('select', { onchange: (e) => { F.scope = Number(e.target.value); F.factorId = ''; render(); } },
+  const scopeSel = h('select', { onchange: (e) => { F.scope = Number(e.target.value); F.factorId = ''; F.category = ''; F.search = ''; render(); } },
     [[1, 'Scope 1 - direct (fuel, vehicles)'], [2, 'Scope 2 - purchased electricity'], [3, 'Scope 3 - value chain']]
       .map(([v, t]) => { const off = v === 3 && S.plan?.limits?.allow_scope3 === false; return h('option', { value: v, selected: F.scope === v, disabled: off }, off ? t + ' (Standard plan)' : t); }));
-  const facSel = h('select', { onchange: (e) => { F.factorId = e.target.value; render(); } },
-    options.map((f) => h('option', { value: f.id, selected: f.id === F.factorId },
-      `${f.activity_type.replaceAll('_', ' ')} (${f.unit})${f.scope2_method ? ' - ' + f.scope2_method : ''}${f.country_code ? ' - ' + f.country_code : ''} | ${fmt(f.kg_co2e_per_unit, 4)}${f.gwp_basis ? ' (' + f.gwp_basis + ')' : ''} | ${String(f.source).slice(0, 34)}`)));
+  const catSel = h('select', { onchange: (e) => { F.category = e.target.value; refresh(); } },
+    h('option', { value: '' }, 'All categories'),
+    categories.map((c) => h('option', { value: c, selected: c === F.category }, words(c))));
+  const searchBox = h('input', { type: 'search', value: F.search ?? '', placeholder: 'e.g. diesel, furniture, landfill',
+    oninput: (e) => { F.search = e.target.value; refresh(); },
+    onkeydown: (e) => { if (e.key === 'Enter') e.preventDefault(); } });
+  const facSel = h('select', { onchange: (e) => { F.factorId = e.target.value; showFactor(); } });
+  const count = h('p', { class: 'muted', role: 'status', style: 'margin:0 0 4px;font-size:12px' });
+  const info = h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:12px' });
+  const qtyLabel = h('label', {});
+  const addBtn = h('button', { class: 'primary' }, 'Add');
+
+  function showFactor() {
+    const factor = inScope.find((f) => f.id === F.factorId);
+    info.textContent = factor ? `Factor: ${fmt(factor.kg_co2e_per_unit, 5)} kg CO2e per ${factor.unit}. Source: ${factor.source}` : '';
+    qtyLabel.textContent = `Quantity${factor ? ' (' + factor.unit + ')' : ''}`;
+    addBtn.disabled = !factor;
+  }
+  // updates the list in place, so the search box keeps the cursor while typing
+  function refresh() {
+    const options = filterFactors(inScope, F.category, F.search);
+    if (!options.find((f) => f.id === F.factorId)) F.factorId = options[0]?.id ?? '';
+    facSel.replaceChildren(...options.map((f) => h('option', { value: f.id, selected: f.id === F.factorId }, factorLabel(f))));
+    count.textContent = options.length ? `${fmt(options.length)} of ${fmt(inScope.length)} factors` : 'No factor matches. Try another word or choose All categories.';
+    showFactor();
+  }
+  refresh();
+
   const qty = h('input', { type: 'number', step: 'any', min: '0', value: F.quantity, oninput: (e) => { F.quantity = e.target.value; } });
   const date = h('input', { type: 'date', value: F.date, oninput: (e) => { F.date = e.target.value; } });
   const desc = h('input', { value: F.description, placeholder: 'e.g. March gas bill', oninput: (e) => { F.description = e.target.value; } });
@@ -99,15 +140,16 @@ export function viewEntryForm() {
     h('form', { onsubmit: (e) => { e.preventDefault(); addActivity(); } },
       h('div', { class: 'row', style: 'margin-bottom:10px' },
         h('div', { class: 'grow' }, h('label', {}, 'Scope'), scopeSel),
-        h('div', { class: 'grow' }, h('label', {}, 'Activity / emission factor'), facSel)),
-      factor ? h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:12px' },
-        `Factor: ${fmt(factor.kg_co2e_per_unit, 5)} kg CO2e per ${factor.unit}. Source: ${factor.source}`) : null,
+        h('div', { class: 'grow' }, h('label', {}, 'Category'), catSel),
+        h('div', { class: 'grow' }, h('label', {}, 'Search'), searchBox)),
+      h('div', { style: 'margin-bottom:10px' }, h('label', {}, 'Activity / emission factor'), facSel),
+      count, info,
       h('div', { class: 'row' },
-        h('div', { class: 'grow' }, h('label', {}, `Quantity${factor ? ' (' + factor.unit + ')' : ''}`), qty),
+        h('div', { class: 'grow' }, qtyLabel, qty),
         h('div', {}, h('label', {}, 'Date'), date),
         h('div', { class: 'grow' }, h('label', {}, 'Description'), desc),
         h('div', { class: 'grow' }, h('label', {}, 'Quality'), qual),
-        h('button', { class: 'primary', disabled: !factor }, 'Add'))));
+        addBtn)));
 }
 
 export function viewActivities(readOnly = false) {
