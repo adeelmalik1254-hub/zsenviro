@@ -1,6 +1,7 @@
 // ZSEnviro: Inventory boundary and base-year policy
 import { S, h } from './core.js';
 import { BOUNDARIES, baseYearGet, bndGet, coGet } from './regulations.js';
+import { boundaryTools } from './boundary-tools.js';
 import { render } from './render.js';
 import { ssave } from './settings.js';
 
@@ -21,5 +22,6 @@ export function viewMethod() {
     h('div', { style: 'margin-bottom:10px' }, h('label', {}, 'Sites, entities and sources included, and any exclusions (with reasons)'),
       h('textarea', { rows: 3, onchange: (e) => save({ bndNote: e.target.value }) }, c.bndNote || '')),
     h('div', {}, h('label', {}, 'Recalculation policy (when the base year is restated)'),
-      h('textarea', { rows: 3, placeholder: 'e.g. Base-year emissions are recalculated when acquisitions, disposals, method changes or errors change the total by more than the threshold.', onchange: (e) => save({ recalc: e.target.value }) }, c.recalc || '')));
+      h('textarea', { rows: 3, placeholder: 'e.g. Base-year emissions are recalculated when acquisitions, disposals, method changes or errors change the total by more than the threshold.', onchange: (e) => save({ recalc: e.target.value }) }, c.recalc || '')),
+    boundaryTools(org));
 }

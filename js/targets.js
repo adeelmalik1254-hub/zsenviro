@@ -1,6 +1,7 @@
 // ZSEnviro: Intensity metrics and reduction targets
 import { S, fmt, h, say, sb } from './core.js';
 import { render } from './render.js';
+import { targetTools } from './target-tools.js';
 import { sget, ssave } from './settings.js';
 import { period } from './util.js';
 
@@ -56,6 +57,9 @@ export function viewTargets() {
   const cur = period(); if (!cur) return null;
   const it = jget(itKey(cur.id)), tg = jget(tgKey());
   const out = h('div', {});
+  let tools, timer;
+  // the chart and plan follow changes to the inputs above, once typing pauses
+  const later = () => { clearTimeout(timer); timer = setTimeout(() => tools?.refresh?.(), 700); };
   const bound = () => (['12', '123', 'split'].includes(tg.scope) ? tg.scope : '12');
   const draw = async () => {
     const m = await targetModel(cur), a = m.a, lines = [];
@@ -72,13 +76,14 @@ export function viewTargets() {
     out.replaceChildren(...lines);
   };
   const fld = (label, store, key, k, props) => h('div', {}, h('label', {}, label),
-    h('input', { ...props, value: store[k] ?? '', oninput: (e) => { store[k] = e.target.value; jset(key, store); draw().catch((x) => say(x.message || String(x))); } }));
-  const baseSel = h('select', { onchange: (e) => { tg.base = e.target.value; jset(tgKey(), tg); draw().catch(() => {}); } },
+    h('input', { ...props, value: store[k] ?? '', oninput: (e) => { store[k] = e.target.value; jset(key, store); later(); draw().catch((x) => say(x.message || String(x))); } }));
+  const baseSel = h('select', { onchange: (e) => { tg.base = e.target.value; jset(tgKey(), tg); later(); draw().catch(() => {}); } },
     h('option', { value: '' }, 'Choose baseline period…'), S.periods.map((x) => h('option', { value: x.id, selected: x.id === tg.base }, x.label)));
   const scopeSel = h('select', { onchange: (e) => { tg.scope = e.target.value; jset(tgKey(), tg); render(); } },
     [['12', 'Scope 1 + 2 (location-based)'], ['123', 'Scope 1 + 2 + 3 combined'], ['split', 'Scope 1 + 2 and Scope 3 separately']]
       .map(([v, l]) => h('option', { value: v, selected: v === bound() }, l)));
   draw().catch(() => {});
+  tools = targetTools(cur);
   return h('div', { class: 'card' }, h('h2', {}, 'Intensity and reduction target'),
     h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:13px' }, `Inputs for ${cur.label} and the target are saved to the database. Intensity is shown for Scope 1 + 2 (location-based), Scope 3 and the total. Choose the target boundary below.`),
     h('div', { class: 'row' }, fld('Output in period', it, itKey(cur.id), 'output', { type: 'number', step: 'any', min: '0' }),
@@ -88,5 +93,5 @@ export function viewTargets() {
       fld(bound() === 'split' ? 'Scope 1 + 2 reduction target (%)' : 'Reduction target (%)', tg, tgKey(), 'pct', { type: 'number', step: 'any', min: '0', max: '100' }),
       bound() === 'split' ? fld('Scope 3 reduction target (%)', tg, tgKey(), 'pct3', { type: 'number', step: 'any', min: '0', max: '100' }) : null,
       fld('Target year', tg, tgKey(), 'year', { type: 'number', step: '1', min: '2000' })),
-    out);
+    out, tools);
 }

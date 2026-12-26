@@ -27,3 +27,6 @@
 | `util.js` | Small shared selectors and file helpers |
 
 New features: add a new file, import what you need from `core.js`/`data.js`, and call its view from `render.js`.
+| `planning-logic.js`, `planning-ui.js` | Calculations and shared controls for the boundary and target tools |
+| `boundary-tools.js` | Drafted boundary text and ready policy (free); register, Scope 3 screening, recalculation check (Pro and up) |
+| `target-tools.js` | Target path chart (Standard and up); SBTi guide, intensity target, action plan (Pro and up) |

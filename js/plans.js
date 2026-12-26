@@ -71,9 +71,9 @@ export const isoNotice = () => h('div', { class: 'card muted' }, 'ZSEnviro has I
 
 // what each plan gives the client, shown under "Plans and prices"
 const INCLUDES = [
-  ['Free', '1 period, 1 user. Scope 1 and 2 inventory, targets, client report, readiness checklists, CBAM estimator. ISO 14001: notice only.'],
-  ['Standard', 'Free, plus Scope 3, CSV import, period locking, verification record. 3 periods, 3 users, 200 MB evidence. ISO 14001 basics for 1 facility: legal checklist, scope, context, policy, roles, aspects, risks.'],
-  ['Pro', 'Standard, plus change history, verifier access, CBAM installation and importer tools, VSME data, supplier questionnaire, climate narrative, buyer data packs, product footprint, EUDR records. Full ISO 14001 features and tools, test limits and US / German legal screening. 3 facilities, 10 users, 5 GB.'],
+  ['Free', '1 period, 1 user. Scope 1 and 2 inventory, targets, drafted boundary text, client report, readiness checklists, CBAM estimator. ISO 14001: notice only.'],
+  ['Standard', 'Free, plus Scope 3, target path chart, CSV import, period locking, verification record. 3 periods, 3 users, 200 MB evidence. ISO 14001 basics for 1 facility: legal checklist, scope, context, policy, roles, aspects, risks.'],
+  ['Pro', 'Standard, plus site and source register, Scope 3 screening, base-year recalculation check, SBTi pace check, intensity targets, reduction action plan, change history, verifier access, CBAM installation and importer tools, VSME data, supplier questionnaire, climate narrative, buyer data packs, product footprint, EUDR records. Full ISO 14001 features and tools, test limits and US / German legal screening. 3 facilities, 10 users, 5 GB.'],
   ['Consultant / Enterprise', 'Everything in Pro, plus 5 client organisations, portfolio view, unlimited facilities, periods, users and evidence.']];
 
 export const upgradeCard = (what, plan) => h('div', { class: 'card muted' }, `${what} is included from the ${plan} plan. Contact your administrator to upgrade.`);
