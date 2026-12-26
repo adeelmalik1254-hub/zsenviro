@@ -18,7 +18,10 @@ function showEntry(id) {
 
 // opens the entry form with the scope, source and first missing month filled in
 function addMissing(i) {
-  Object.assign(S.form, { scope: i.scope, factorId: i.factorId, date: `${i.month}-01`, quantity: '', description: '' });
+  // a hidden older factor cannot be picked again, so search for its replacement by the first words of its name
+  const f = S.factors.find((x) => x.id === i.factorId);
+  const search = f?.retired ? f.activity_type.split('_')[0] : '';
+  Object.assign(S.form, { scope: i.scope, category: '', search, market: '', factorId: i.factorId, date: `${i.month}-01`, quantity: '', description: '' });
   render();
   document.getElementById('entry-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }

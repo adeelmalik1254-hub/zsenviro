@@ -24,7 +24,7 @@ function parseCsv(text) {
 const COLS = ['factor_id', 'activity_type', 'unit', 'source', 'quantity', 'date', 'description', 'quality'];
 
 const template = () => download('client-data-template.csv',
-  toCsv([COLS, ...S.factors.map((f) => [f.id, f.activity_type, f.unit, f.source, '', '', '', ''])]), 'text/csv');
+  toCsv([COLS, ...S.factors.filter((f) => !f.retired).map((f) => [f.id, f.activity_type, f.unit, f.source, '', '', '', ''])]), 'text/csv');
 
 const readFile = (file) => run(async () => {
   S.imp = null;

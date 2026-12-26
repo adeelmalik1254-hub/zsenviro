@@ -94,7 +94,7 @@ export function viewEntryForm() {
   const locked = cur?.status === 'locked';
   const F = S.form;
   // Scope 2 is picked once, from the location-based list; the market-based record is chosen below it
-  const inScope = S.factors.filter((f) => f.scope === Number(F.scope) && (f.scope !== 2 || isLocationFactor(f)));
+  const inScope = S.factors.filter((f) => f.scope === Number(F.scope) && !f.retired && (f.scope !== 2 || isLocationFactor(f)));
   const categories = [...new Set(inScope.map(categoryOf))].sort();
   if (!categories.includes(F.category)) F.category = '';
 
@@ -181,7 +181,7 @@ export function viewActivities(readOnly = false) {
         return h('tr', { id: `entry-${a.id}` },
           h('td', {}, a.activity_date ?? ''),
           h('td', {}, a.description || (f ? f.activity_type.replaceAll('_', ' ') : ''),
-            isMarketFactor(f) ? h('span', { class: 'muted' }, ' (market-based)') : null),
+            a.scope === 2 && f ? h('span', { class: 'muted' }, isMarketFactor(f) ? ' (market-based)' : ' (location-based)') : null),
           h('td', {}, `S${a.scope}${a.scope3_category ? '.' + a.scope3_category : ''}`),
           h('td', { class: 'n' }, `${fmt(a.quantity)} ${a.unit}`),
           h('td', { class: 'n' }, fmt(a.factor_kg_co2e, 5)),
