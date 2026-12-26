@@ -141,8 +141,15 @@ export const removeEvidence = (e) => run(async () => {
 });
 
 export const deleteActivity = (id) => run(async () => {
-  if (!confirm('Delete this entry?')) return;
-  const { error } = await sb.from('activity_data').delete().eq('id', id);
+  const files = S.evidence?.get(String(id)) || [];
+  if (!confirm(files.length ? `Delete this entry and its ${files.length} attached file(s)?` : 'Delete this entry?')) return;
+  const { data, error } = await sb.from('activity_data').delete().eq('id', id).select('id');
   if (error) throw error;
+  if (!data.length) throw new Error('The entry was not deleted. Only the company owner or an administrator can delete entries.');
+  if (files.length) {
+    const ev = await sb.from('activity_evidence').delete().in('id', files.map((e) => e.id));
+    if (ev.error) throw ev.error;
+    await sb.storage.from('evidence').remove(files.map((e) => e.path));
+  }
   await loadPeriodData();
 });

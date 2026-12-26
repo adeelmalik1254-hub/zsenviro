@@ -132,6 +132,6 @@ export function viewActivities(readOnly = false) {
               canManage() && !locked ? h('button', { class: 'link', style: 'margin-left:6px;color:var(--err)', onclick: () => removeEvidence(e) }, 'remove') : null)),
             locked ? null : h('label', { class: 'link', style: 'cursor:pointer;display:inline-block' }, '+ attach',
               h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg,.webp,.csv', style: 'display:none', onchange: (e) => attachEvidence(a.id, e.target.files[0]) }))),
-          h('td', { class: 'n' }, locked || !S.isAdmin ? '' : h('button', { class: 'link', onclick: () => deleteActivity(a.id) }, 'delete')));
+          h('td', { class: 'n' }, locked || !canManage() ? '' : h('button', { class: 'link', style: 'color:var(--err)', onclick: () => deleteActivity(a.id) }, 'delete')));
       })))) : h('p', { class: 'muted' }, 'Nothing recorded for this period yet.'));
 }
