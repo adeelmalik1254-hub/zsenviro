@@ -3,6 +3,7 @@ import { S, say, sb } from './core.js';
 import { loadOrgData, loadOrgs, loadPeriodData } from './data.js';
 import { render } from './render.js';
 import { run } from './run.js';
+import { isLocationFactor, marketChoices } from './scope2.js';
 
 // ── actions
 export const signIn = (email, password) => run(async () => {
@@ -105,7 +106,10 @@ export const addActivity = () => run(async () => {
     activity_date: S.form.date || null, description: S.form.description || null,
     data_quality: S.form.quality ? Number(S.form.quality) : null,
   };
-  const { error } = await sb.from('activity_data').insert(row);
+  const market = isLocationFactor(f) ? marketChoices(S.factors, f).find((x) => x.id === S.form.market) : null;
+  const pair_id = market ? crypto.randomUUID() : null;
+  // one insert statement, so both records are saved or neither is
+  const { error } = await sb.from('activity_data').insert(market ? [{ ...row, pair_id }, { ...row, factor_id: market.id, pair_id }] : row);
   if (error) throw error;
   S.form.quantity = ''; S.form.description = '';
   await loadPeriodData(); say('Entry added.', 'ok');
@@ -141,9 +145,13 @@ export const removeEvidence = (e) => run(async () => {
 });
 
 export const deleteActivity = (id) => run(async () => {
-  const files = S.evidence?.get(String(id)) || [];
-  if (!confirm(files.length ? `Delete this entry and its ${files.length} attached file(s)?` : 'Delete this entry?')) return;
-  const { data, error } = await sb.from('activity_data').delete().eq('id', id).select('id');
+  // a Scope 2 purchase has a location-based and a market-based record: they go together
+  const pair = S.activities.find((a) => a.id === id)?.pair_id;
+  const ids = pair ? S.activities.filter((a) => a.pair_id === pair).map((a) => a.id) : [id];
+  const files = ids.flatMap((x) => S.evidence?.get(String(x)) || []);
+  const what = pair ? 'this purchase (location-based and market-based records)' : 'this entry';
+  if (!confirm(files.length ? `Delete ${what} and ${files.length} attached file(s)?` : `Delete ${what}?`)) return;
+  const { data, error } = await sb.from('activity_data').delete().in('id', ids).select('id');
   if (error) throw error;
   if (!data.length) throw new Error('The entry was not deleted. Only the company owner or an administrator can delete entries.');
   if (files.length) {

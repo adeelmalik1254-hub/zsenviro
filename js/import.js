@@ -3,6 +3,7 @@ import { S, h, say, sb } from './core.js';
 import { loadPeriodData } from './data.js';
 import { can, upgradeCard } from './plans.js';
 import { run } from './run.js';
+import { defaultMarket, isLocationFactor, isMarketFactor } from './scope2.js';
 import { download, period, toCsv } from './util.js';
 
 function parseCsv(text) {
@@ -48,10 +49,27 @@ const readFile = (file) => run(async () => {
   S.imp = { periodId: p.id, name: file.name, good, bad, dup };
 });
 
+// Scope 2 rows with no market-based row for the same date and quantity in the file get the default one
+function addMarketRecords(good, factors) {
+  const factor = (r) => factors.find((f) => f.id === r.factor_id);
+  const unused = good.filter((r) => isMarketFactor(factor(r)));
+  return good.flatMap((r) => {
+    const f = factor(r);
+    if (!isLocationFactor(f)) return [{ ...r, pair_id: null }];
+    const own = unused.findIndex((m) => m.quantity === r.quantity && m.activity_date === r.activity_date && m.unit === r.unit);
+    if (own >= 0) { unused.splice(own, 1); return [{ ...r, pair_id: null }]; }
+    const market = defaultMarket(factors, f);
+    if (!market) return [{ ...r, pair_id: null }];
+    const pair_id = crypto.randomUUID();
+    return [{ ...r, pair_id }, { ...r, factor_id: market.id, pair_id }];
+  });
+}
+
 const doImport = () => run(async () => {
-  const { error } = await sb.from('activity_data').insert(S.imp.good);
+  const rows = addMarketRecords(S.imp.good, S.factors);
+  const { error } = await sb.from('activity_data').insert(rows);
   if (error) throw error;
-  const n = S.imp.good.length; S.imp = null;
+  const n = rows.length; S.imp = null;
   await loadPeriodData(); say(`${n} entries imported.`, 'ok');
 });
 

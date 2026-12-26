@@ -5,6 +5,7 @@ import { loadPeriodData } from './data.js';
 import { render } from './render.js';
 import { run } from './run.js';
 import { SECTOR, sectorNote, sectorSelect } from './sectors.js';
+import { defaultMarket, isLocationFactor, isMarketFactor, marketChoices } from './scope2.js';
 import { canManage, isMarket } from './util.js';
 
 export function viewPeriods() {
@@ -92,11 +93,12 @@ export function viewEntryForm() {
   const cur = S.periods.find((p) => p.id === S.periodId);
   const locked = cur?.status === 'locked';
   const F = S.form;
-  const inScope = S.factors.filter((f) => f.scope === Number(F.scope));
+  // Scope 2 is picked once, from the location-based list; the market-based record is chosen below it
+  const inScope = S.factors.filter((f) => f.scope === Number(F.scope) && (f.scope !== 2 || isLocationFactor(f)));
   const categories = [...new Set(inScope.map(categoryOf))].sort();
   if (!categories.includes(F.category)) F.category = '';
 
-  const scopeSel = h('select', { onchange: (e) => { F.scope = Number(e.target.value); F.factorId = ''; F.category = ''; F.search = ''; render(); } },
+  const scopeSel = h('select', { onchange: (e) => { F.scope = Number(e.target.value); F.factorId = ''; F.market = ''; F.category = ''; F.search = ''; render(); } },
     [[1, 'Scope 1 - direct (fuel, vehicles)'], [2, 'Scope 2 - purchased electricity'], [3, 'Scope 3 - value chain']]
       .map(([v, t]) => { const off = v === 3 && S.plan?.limits?.allow_scope3 === false; return h('option', { value: v, selected: F.scope === v, disabled: off }, off ? t + ' (Standard plan)' : t); }));
   const catSel = h('select', { onchange: (e) => { F.category = e.target.value; refresh(); } },
@@ -105,7 +107,10 @@ export function viewEntryForm() {
   const searchBox = h('input', { type: 'search', value: F.search ?? '', placeholder: 'e.g. diesel, furniture, landfill',
     oninput: (e) => { F.search = e.target.value; refresh(); },
     onkeydown: (e) => { if (e.key === 'Enter') e.preventDefault(); } });
-  const facSel = h('select', { onchange: (e) => { F.factorId = e.target.value; showFactor(); } });
+  const facSel = h('select', { onchange: (e) => { F.factorId = e.target.value; F.market = ''; showFactor(); } });
+  const marketSel = h('select', { onchange: (e) => { F.market = e.target.value; } });
+  const marketNote = h('p', { class: 'muted', style: 'margin:4px 0 0;font-size:12px' });
+  const marketBox = h('div', { style: 'margin-bottom:10px' }, h('label', {}, 'Market-based record (supplier contract or certificate)'), marketSel, marketNote);
   const count = h('p', { class: 'muted', role: 'status', style: 'margin:0 0 4px;font-size:12px' });
   const info = h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:12px' });
   const qtyLabel = h('label', {});
@@ -116,6 +121,18 @@ export function viewEntryForm() {
     info.textContent = factor ? `Factor: ${fmt(factor.kg_co2e_per_unit, 5)} kg CO2e per ${factor.unit}. Source: ${factor.source}` : '';
     qtyLabel.textContent = `Quantity${factor ? ' (' + factor.unit + ')' : ''}`;
     addBtn.disabled = !factor;
+    showMarket(factor);
+  }
+  function showMarket(factor) {
+    marketBox.hidden = !factor || factor.scope !== 2;
+    if (marketBox.hidden) { F.market = ''; return; }
+    const choices = marketChoices(S.factors, factor), fallback = defaultMarket(S.factors, factor);
+    if (!choices.find((f) => f.id === F.market)) F.market = fallback?.id ?? '';
+    marketSel.replaceChildren(
+      ...(fallback ? [] : [h('option', { value: '' }, 'Not recorded: no default market factor for this source')]),
+      ...choices.map((f) => h('option', { value: f.id, selected: f.id === F.market },
+        `${f === fallback ? 'No contract or certificate: ' : ''}${factorLabel(f)}`)));
+    marketNote.textContent = 'Both records are added from one quantity. Only the location-based one counts in the total. If a certificate covers only part of the purchase, enter the two parts separately.';
   }
   // updates the list in place, so the search box keeps the cursor while typing
   function refresh() {
@@ -143,7 +160,7 @@ export function viewEntryForm() {
         h('div', { class: 'grow' }, h('label', {}, 'Category'), catSel),
         h('div', { class: 'grow' }, h('label', {}, 'Search'), searchBox)),
       h('div', { style: 'margin-bottom:10px' }, h('label', {}, 'Activity / emission factor'), facSel),
-      count, info,
+      count, info, marketBox,
       h('div', { class: 'row' },
         h('div', { class: 'grow' }, qtyLabel, qty),
         h('div', {}, h('label', {}, 'Date'), date),
@@ -163,7 +180,8 @@ export function viewActivities(readOnly = false) {
         const f = S.factors.find((x) => x.id === a.factor_id);
         return h('tr', { id: `entry-${a.id}` },
           h('td', {}, a.activity_date ?? ''),
-          h('td', {}, a.description || (f ? f.activity_type.replaceAll('_', ' ') : '')),
+          h('td', {}, a.description || (f ? f.activity_type.replaceAll('_', ' ') : ''),
+            isMarketFactor(f) ? h('span', { class: 'muted' }, ' (market-based)') : null),
           h('td', {}, `S${a.scope}${a.scope3_category ? '.' + a.scope3_category : ''}`),
           h('td', { class: 'n' }, `${fmt(a.quantity)} ${a.unit}`),
           h('td', { class: 'n' }, fmt(a.factor_kg_co2e, 5)),
@@ -172,7 +190,7 @@ export function viewActivities(readOnly = false) {
           h('td', {}, (S.evidence?.get(String(a.id)) || []).map((e) => h('div', {},
               h('button', { class: 'link', onclick: () => openEvidence(e.path) }, e.file_name || 'file'),
               canManage() && !locked ? h('button', { class: 'link', style: 'margin-left:6px;color:var(--err)', onclick: () => removeEvidence(e) }, 'remove') : null)),
-            locked ? null : h('label', { class: 'link', style: 'cursor:pointer;display:inline-block' }, '+ attach',
+            locked || (a.pair_id && isMarketFactor(f)) ? null : h('label', { class: 'link', style: 'cursor:pointer;display:inline-block' }, '+ attach',
               h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg,.webp,.csv', style: 'display:none', onchange: (e) => attachEvidence(a.id, e.target.files[0]) }))),
           h('td', { class: 'n' }, locked || !canManage() ? '' : h('button', { class: 'link', style: 'color:var(--err)', onclick: () => deleteActivity(a.id) }, 'delete')));
       })))) : h('p', { class: 'muted' }, 'Nothing recorded for this period yet.'));

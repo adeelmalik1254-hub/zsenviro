@@ -24,6 +24,8 @@ const median = (list) => {
 export function findIssues({ period, activities, factors, evidence, todayStr }) {
   if (!period) return [];
   const issues = [], due = monthsDue(period, todayStr), factor = new Map(factors.map((f) => [f.id, f]));
+  // the market-based twin of a purchase is checked through its location-based record
+  activities = activities.filter((a) => !(a.pair_id && /market/i.test(factor.get(a.factor_id)?.scope2_method ?? '')));
   const name = (id) => { const f = factor.get(id); return f ? `${f.activity_type.replaceAll('_', ' ')} (${f.unit})` : 'unknown source'; };
   const label = (a) => `${name(a.factor_id)}, ${a.activity_date || 'no date'}, ${+a.quantity} ${a.unit}`;
 

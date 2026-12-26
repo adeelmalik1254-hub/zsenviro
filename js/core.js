@@ -43,7 +43,7 @@ export const today = () => { const d = new Date(); return new Date(d.getTime() -
 export const S = {
   session: null, orgs: [], orgId: null, periods: [], periodId: null, factors: [], activities: [], totals: null,
   msg: null, authMode: 'signin',
-  form: { scope: 1, category: '', search: '', factorId: '', quantity: '', date: today(), description: '', quality: '' },
+  form: { scope: 1, category: '', search: '', factorId: '', market: '', quantity: '', date: today(), description: '', quality: '' },
 };
 
 export const say = (text, kind = 'error') => { S.msg = text ? { text, kind } : null; };
