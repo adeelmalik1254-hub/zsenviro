@@ -3,6 +3,7 @@ import { S, fmt, h, sb } from './core.js';
 import { regLevels } from './regulations.js';
 import { sget, ssave } from './settings.js';
 import { download, toCsv } from './util.js';
+import { allFactors } from './data.js';
 
 const STAGES = ['Raw materials', 'Manufacturing', 'Transport', 'Use', 'End of life'];
 const GOODS = ['Cattle (incl. leather)', 'Cocoa', 'Coffee', 'Oil palm', 'Rubber', 'Soya', 'Wood'];
@@ -37,7 +38,7 @@ const nice = (t) => t.replace(/^eol_/, 'end of life: ').replace(/_/g, ' ');
 
 function picker(p, save) {
   const el = h('select', {}, h('option', { value: '' }, 'Loading factors...'));
-  factors ||= sb.from('emission_factors').select('activity_type,unit,country_code,kg_co2e_per_unit,source,valid_year').then(({ data, error }) => { if (error) factors = null; return data || []; });
+  factors ||= allFactors('activity_type,unit,country_code,kg_co2e_per_unit,source,valid_year').then(({ data, error }) => { if (error) factors = null; return data || []; });
   factors.then((all) => {
     const country = S.orgs.find((o) => o.id === S.orgId)?.country_code;
     const use = all.filter((x) => /^(grid_elec|diesel|natural_gas|freight|waste|eol)/.test(x.activity_type) && (!x.country_code || x.country_code === country))

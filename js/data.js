@@ -36,7 +36,7 @@ export async function loadOrgData() {
   if (!S.orgId) { S.periods = []; S.periodId = null; S.factors = []; S.activities = []; S.totals = null; return; }
   const [p, f] = await Promise.all([
     sb.from('reporting_periods').select('*').eq('org_id', S.orgId).order('start_date', { ascending: false }),
-    sb.from('emission_factors').select('*').order('category'),
+    allFactors('*'),
   ]);
   if (p.error) throw p.error;
   if (f.error) throw f.error;
@@ -60,6 +60,18 @@ export async function loadPeriodData() {
   S.evidence = new Map();
   const ev = await sb.from('activity_evidence').select('id,activity_id,path,file_name,size_bytes').eq('period_id', S.periodId);
   if (!ev.error) for (const e of ev.data) { const k = String(e.activity_id); if (!S.evidence.has(k)) S.evidence.set(k, []); S.evidence.get(k).push(e); }
+}
+
+// Supabase caps each response (1,000 rows by default), so read the factor library in pages
+export async function allFactors(cols) {
+  const out = [];
+  for (let from = 0; ; ) {
+    const { data, error } = await sb.from('emission_factors').select(cols)
+      .order('category').order('id').range(from, from + 999);
+    if (error) return { error };
+    if (!data.length) return { data: out };
+    out.push(...data); from += data.length;
+  }
 }
 
 export async function allActivities(periodId) {
