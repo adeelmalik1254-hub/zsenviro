@@ -4,8 +4,8 @@ import { S, SUPABASE_URL, app, configured, h, isSecretKey, msgBox, say } from '.
 import { viewHeader } from './header.js';
 import { viewHistory } from './history.js';
 import { viewImport } from './import.js';
+import { viewPlanning } from './planning-card.js';
 import { viewActivities, viewBreakdown, viewEntryForm, viewPeriods, viewTotals } from './inventory.js';
-import { viewMethod } from './method.js';
 import { viewDataIssues } from './data-checks-view.js';
 import { viewCreateOrg } from './org.js';
 import { viewPlanBar, viewPlans } from './plans.js';
@@ -14,7 +14,6 @@ import { viewRegulatoryLink, viewRegulatoryPage } from './regulatory-page.js';
 import { viewReport } from './report-view.js';
 import { viewRequests } from './requests.js';
 import { isVerifierOnly } from './util.js';
-import { viewTargets } from './targets.js';
 import { viewVerification } from './verification.js';
 import { viewVerifier, viewVerifierAccess } from './verifier.js';
 
@@ -50,5 +49,5 @@ export function render() {
   if (S.regulatory) { app.append(viewRegulatoryPage()); return; }
   app.append(viewPlanBar() ?? '', viewPeriods());
   if (!S.periodId) { app.append(viewRegulatoryLink() ?? '', h('p', { class: 'muted' }, 'Add a reporting period to start recording data.')); return; }
-  app.append(viewRegulatoryLink() ?? '', viewTotals(), viewBreakdown(), viewDataIssues() ?? '', viewEntryForm(), viewImport(), viewActivities(), viewHistory(), viewMethod() ?? '', viewTargets() ?? '', viewVerifierAccess() ?? '', viewVerification() ?? '', viewReport());
+  app.append(viewRegulatoryLink() ?? '', viewTotals(), viewBreakdown(), viewDataIssues() ?? '', viewEntryForm(), viewImport(), viewActivities(), viewHistory(), viewPlanning() ?? '', viewVerifierAccess() ?? '', viewVerification() ?? '', viewReport());
 }

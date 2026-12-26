@@ -30,3 +30,4 @@ New features: add a new file, import what you need from `core.js`/`data.js`, and
 | `planning-logic.js`, `planning-ui.js` | Calculations and shared controls for the boundary and target tools |
 | `boundary-tools.js` | Drafted boundary text and ready policy (free); register, Scope 3 screening, recalculation check (Pro and up) |
 | `target-tools.js` | Target path chart (Standard and up); SBTi guide, intensity target, action plan (Pro and up) |
+| `planning-card.js` | Puts the boundary and target sections in one card that can be minimised |
