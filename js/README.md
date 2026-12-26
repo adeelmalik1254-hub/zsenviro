@@ -15,6 +15,7 @@
 | `regulations.js`, `regulatory.js` | Regulatory data and the checklist screen |
 | `import.js`, `report.js`, `report-view.js`, `charts.js` | CSV import, reports, charts |
 | `history.js`, `method.js`, `cbam.js`, `targets.js` | Change history, boundary policy, CBAM estimator, targets |
+| `ems-evidence.js` | Files attached to legal deadlines, internal audits and corrective actions (database script: `sql/ems_evidence.sql`) |
 | `verifier.js` | Module 1: invite a verifier (Pro), the read-only verifier screen, evidence pack ZIP |
 | `verification.js` | Module 2: verification status record with the signed statement (Standard and up) |
 | `regulatory-page.js` | Regulatory readiness section: what applies, VSME, questionnaire, climate narrative, buyer packs, CBAM tools |

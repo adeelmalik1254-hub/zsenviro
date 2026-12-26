@@ -5,6 +5,7 @@ import { S, fmt, h, sb, today } from './core.js';
 import { facilityReport } from './facility-report.js';
 import { READY } from './ems-library.js';
 import { isoStatus } from './ems-status.js';
+import { evidenceList, evidencePaths, loadEvidence, removeFiles } from './ems-evidence.js';
 
 const CONDITIONS = [['normal', 'Normal operation'], ['abnormal', 'Abnormal (start-up, maintenance)'], ['emergency', 'Emergency']];
 const SOURCES = [['audit', 'Audit'], ['incident', 'Incident'], ['inspection', 'Inspection'], ['complaint', 'Complaint'], ['observation', 'Observation']];
@@ -76,16 +77,21 @@ export function viewEmsSystem() {
   // owners and admins only; the database enforces this and keeps approved and final records
   const delButton = (from, id, what) => canApprove ? h('button', { style: 'color:var(--err);margin-left:6px', onclick: async (e) => {
     const button = e.currentTarget;
-    if (!window.confirm(`Delete this ${what}? This cannot be undone.`)) return;
     button.disabled = true; tell('');
     try {
+      const column = { ems_audits: 'audit_id', ems_actions: 'action_id' }[from];
+      const paths = column ? await evidencePaths(column, id) : [];
+      const files = paths.length ? ` Its ${paths.length} attached file(s) are deleted too.` : '';
+      if (!window.confirm(`Delete this ${what}?${files} This cannot be undone.`)) { button.disabled = false; return; }
       // a delete the database does not allow removes no rows and raises no error
       if (!ok(await sb.from(from).delete().eq('id', id).select('id')).length) throw new Error('This record cannot be deleted.');
+      await removeFiles(paths);
       editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editEval = editRole = editComm = editAware = editDoc = editCtl = editChange = editMon = editImp = null;
       await draw(); tell('Deleted.');
     } catch (x) { tell('Could not delete: ' + (x.message || x), true); button.disabled = false; }
   } }, 'Delete') : null;
 
+  let evidence = { rows: null };
   async function draw() {
     const facilities = ok(await sb.from('facilities').select('id,name').eq('org_id', orgId).order('name'));
     if (!facilities.length) { body.replaceChildren(h('p', { class: 'muted' }, 'Add a facility first.')); return; }
@@ -99,6 +105,8 @@ export function viewEmsSystem() {
       sb.from('ems_policies').select('*').eq('facility_id', fid).order('created_at').then(ok),
       sb.from('ems_reviews').select('*').eq('facility_id', fid).order('review_date').then(ok),
     ]);
+    evidence = { rows: await loadEvidence(fid), orgId, facilityId: fid, canWrite, canDelete: canApprove, tell,
+      done: async (text) => { await draw(); tell(text); } };
     // loaded apart, so the other records still show before the new tables exist
     const extra = (t) => sb.from(t).select('*').eq('facility_id', fid).order('created_at').then(ok).catch(() => null);
     const [training, drills] = await Promise.all([extra('ems_training'), extra('ems_emergencies')]);
@@ -440,7 +448,8 @@ export function viewEmsSystem() {
       audits.length ? table(['Audit', 'Date', 'Conclusion', 'Findings', ''], audits.map((x) => {
         const late = x.status === 'planned' && x.planned_date && x.planned_date < today();
         return h('tr', {},
-          h('td', {}, x.title, h('div', { class: 'muted' }, [x.scope, x.auditor].filter(Boolean).join(', '))),
+          h('td', {}, x.title, h('div', { class: 'muted' }, [x.scope, x.auditor].filter(Boolean).join(', ')),
+            evidenceList({ ...evidence, column: 'audit_id', id: x.id })),
           h('td', { style: late ? 'color:var(--err)' : '' }, x.status === 'completed' ? 'Completed ' + x.completed_date : 'Planned ' + (x.planned_date ?? '(no date)') + (late ? ' (overdue)' : '')),
           h('td', {}, x.conclusion ?? ''),
           h('td', {}, fmt(actions.filter((y) => y.audit_id === x.id).length, 0)),
@@ -484,7 +493,8 @@ export function viewEmsSystem() {
         const late = x.status === 'open' && x.due_date && x.due_date < today();
         return h('tr', {},
           h('td', { style: late ? 'color:var(--err)' : '' }, (x.due_date ?? 'No date') + (late ? ' (overdue)' : '')),
-          h('td', {}, x.problem, h('div', { class: 'muted' }, [SOURCES.find((s) => s[0] === x.source)?.[1], names.get(x.aspect_id), x.owner_name].filter(Boolean).join(', '))),
+          h('td', {}, x.problem, h('div', { class: 'muted' }, [SOURCES.find((s) => s[0] === x.source)?.[1], names.get(x.aspect_id), x.owner_name].filter(Boolean).join(', ')),
+            evidenceList({ ...evidence, column: 'action_id', id: x.id })),
           h('td', {}, x.root_cause ?? '', h('div', { class: 'muted' }, x.action_taken ?? '')),
           h('td', {}, x.status === 'closed' ? 'Closed' : 'Open'),
           h('td', {}, canWrite ? [editButton('Update', () => { editAction = x.id; findingFor = null; }), delButton('ems_actions', x.id, 'corrective action')] : null));

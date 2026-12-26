@@ -2,6 +2,7 @@
 // Needs the ems_* tables. The database decides what applies (ems_assess_facility); this file collects answers and shows results.
 import { S, fmt, h, sb, today } from './core.js';
 import { COUNTRIES } from './org.js';
+import { evidenceList, evidencePaths, loadEvidence, removeFiles } from './ems-evidence.js';
 
 const QUESTIONS = [
   ['Chemicals', [
@@ -105,7 +106,9 @@ export function viewEmsFacility() {
       const typed = window.prompt(`This permanently deletes "${f.name}" with its screening, deadlines and all management records, including approved policies and final reviews. Download the facility report first.\n\nType the facility name to delete it:`);
       if (typed === null) return;
       if (typed.trim() !== f.name.trim()) throw new Error('The name did not match. Nothing was deleted.');
+      const paths = await evidencePaths('facility_id', f.id);
       await remove('facilities', 'id', f.id);
+      await removeFiles(paths);
       chosen.delete(orgId);
       window.location.reload();
     });
@@ -131,14 +134,17 @@ export function viewEmsFacility() {
       const profile = profiles.find((p) => p.facility_id === fid);
       out.push(questionnaire(fid, code, profile), checklist(profile?.attributes ?? {}));
     } else if (fid) {
-      const [rules, obligations, tasks] = await Promise.all([
+      const [rules, obligations, tasks, files] = await Promise.all([
         sb.from('ems_rules').select('id,title,citation,criteria,notes,source_url,verified_on,legal_status').then(ok),
         sb.from('ems_obligations').select('id,rule_id,result,assessed_at').eq('facility_id', fid).then(ok),
         sb.from('ems_tasks').select('id,obligation_id,due_date,status').eq('org_id', orgId).order('due_date').then(ok),
+        loadEvidence(fid),
       ]);
+      const evidence = { rows: files, orgId, facilityId: fid, column: 'task_id', canWrite, canDelete, tell,
+        done: async (text) => { await draw(); tell(text); } };
       const profile = profiles.find((p) => p.facility_id === fid);
       out.push(questionnaire(fid, code, profile), results(rules, obligations, profile?.attributes ?? {}),
-        canDelete && obligations.length ? h('p', {}, clearScreening(fid, obligations, tasks)) : null, deadlines(rules, obligations, tasks));
+        canDelete && obligations.length ? h('p', {}, clearScreening(fid, obligations, tasks)) : null, deadlines(rules, obligations, tasks, evidence));
     } else if (!facilities.length && !canWrite) out.push(h('p', { class: 'muted' }, 'No facility has been added.'));
     body.replaceChildren(...out.filter(Boolean));
   }
@@ -231,13 +237,16 @@ export function viewEmsFacility() {
     return red('Clear screening results and deadlines', async () => {
       const ids = new Set(obligations.map((o) => o.id));
       const done = tasks.filter((t) => ids.has(t.obligation_id) && t.status === 'done').length;
-      if (!window.confirm(`Delete this facility's screening results and all its deadlines, including ${done} marked Done? Your answers are kept.`)) return;
+      const paths = await evidencePaths('task_id', tasks.filter((t) => ids.has(t.obligation_id)).map((t) => t.id));
+      const files = paths.length ? ` ${paths.length} file(s) attached to them are deleted too.` : '';
+      if (!window.confirm(`Delete this facility's screening results and all its deadlines, including ${done} marked Done?${files} Your answers are kept.`)) return;
       await remove('ems_obligations', 'facility_id', fid);
+      await removeFiles(paths);
       await draw(); tell('Screening cleared. Choose "Save and check" to run it again.');
     });
   }
 
-  function deadlines(rules, obligations, tasks) {
+  function deadlines(rules, obligations, tasks, evidence) {
     // only dates for rules that currently apply, plus work already marked done
     const byObligation = new Map(obligations.map((o) => [o.id, o]));
     const titles = new Map(rules.map((r) => [r.id, r.title]));
@@ -252,9 +261,12 @@ export function viewEmsFacility() {
       }));
       const late = t.status === 'open' && t.due_date < today();
       return h('tr', {}, h('td', { style: late ? 'color:var(--err)' : '' }, t.due_date + (late ? ' (overdue)' : '')),
-        h('td', {}, titles.get(byObligation.get(t.obligation_id).rule_id) ?? ''), h('td', {}, t.status === 'done' ? 'Done' : 'Open'), h('td', {}, button, canDelete ? red('Delete', async () => {
-          if (!window.confirm(t.status === 'done' ? 'This deadline is marked Done, so it is evidence that you met it. Delete it anyway?' : 'Delete this deadline? "Save and check" may create it again.')) return;
+        h('td', {}, titles.get(byObligation.get(t.obligation_id).rule_id) ?? '', evidenceList({ ...evidence, id: t.id })), h('td', {}, t.status === 'done' ? 'Done' : 'Open'), h('td', {}, button, canDelete ? red('Delete', async () => {
+          const paths = await evidencePaths('task_id', t.id);
+          const files = paths.length ? ` Its ${paths.length} attached file(s) are deleted too.` : '';
+          if (!window.confirm((t.status === 'done' ? 'This deadline is marked Done, so it is evidence that you met it. Delete it anyway?' : 'Delete this deadline? "Save and check" may create it again.') + files)) return;
           await remove('ems_tasks', 'id', t.id);
+          await removeFiles(paths);
           await draw(); tell('Deleted.');
         }) : null));
     };

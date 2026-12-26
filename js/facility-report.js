@@ -25,7 +25,7 @@ export async function facilityReport(fid) {
     const [rules, obligations, tasks, profiles, policies, aspects, objectives, audits, actions, reviews] = await Promise.all([
       sb.from('ems_rules').select('id,title,citation').then(ok),
       sb.from('ems_obligations').select('id,rule_id,result,assessed_at').eq('facility_id', fid).then(ok),
-      sb.from('ems_tasks').select('obligation_id,due_date,status').eq('org_id', facility.org_id).order('due_date').then(ok),
+      sb.from('ems_tasks').select('id,obligation_id,due_date,status').eq('org_id', facility.org_id).order('due_date').then(ok),
       sb.from('ems_facility_profiles').select('region_code').eq('facility_id', fid).then(ok),
       of('ems_policies'), of('ems_aspects'), of('ems_objectives'), of('ems_audits'), of('ems_actions'), of('ems_reviews'),
     ]);
@@ -38,6 +38,7 @@ export async function facilityReport(fid) {
     const [controls, changes, documents] = await Promise.all(['ems_controls', 'ems_changes', 'ems_documents'].map((t) => of(t).catch(() => null)));
     const [monitoring, improvements] = await Promise.all(['ems_monitoring', 'ems_improvements'].map((t) => of(t).catch(() => null)));
     const [scopes, context, risks] = await Promise.all(['ems_scope', 'ems_context', 'ems_risks'].map((t) => of(t).catch(() => null)));
+    const files = await of('ems_evidence').catch(() => null);
     const KIND = { internal: 'Internal issue', external: 'External issue', party: 'Interested party', risk: 'Risk', opportunity: 'Opportunity' };
     const rule = new Map(rules.map((r) => [r.id, r]));
     const ob = new Map(obligations.map((o) => [o.id, o]));
@@ -93,6 +94,13 @@ ${section('Training and competence', training ? table(['Person', 'Competence', '
   training.map((x) => [join(x.person, x.job_role), x.competence, x.training, x.completed_on, late(x.renewal_due, true), x.checked_how])) : unread)}
 ${section('Emergency preparedness', drills ? table(['Scenario', 'Response', 'Responsible', 'Last drill', 'Result', 'Next drill'],
   drills.map((x) => [x.scenario, x.response, x.owner_name, x.last_drill_on, x.drill_result, late(x.next_drill_due, true)])) : unread)}
+${section('Attached evidence', files ? table(['Attached to', 'Record', 'File', 'Added'], files.map((x) => {
+  const task = tasks.find((t) => t.id === x.task_id);
+  const [kind, name] = x.task_id ? ['Legal deadline', task ? `${rule.get(ob.get(task.obligation_id)?.rule_id)?.title ?? ''}, due ${task.due_date}` : '']
+    : x.audit_id ? ['Internal audit', audits.find((a) => a.id === x.audit_id)?.title]
+      : ['Corrective action', actions.find((a) => a.id === x.action_id)?.problem];
+  return [kind, name, x.file_name, x.created_at.slice(0, 10)];
+})) : unread)}
 ${section('Management reviews', table(['Date', 'Attendees', 'Conclusions', 'Decisions', 'Status'],
   reviews.map((x) => [x.review_date, x.attendees, x.conclusions, x.decisions, word(x.status)])))}
 </body></html>`;
