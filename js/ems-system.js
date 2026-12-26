@@ -5,6 +5,7 @@ import { S, fmt, h, sb, today } from './core.js';
 import { facilityReport } from './facility-report.js';
 import { READY } from './ems-library.js';
 import { isoStatus } from './ems-status.js';
+import { proPlus, upgradeCard } from './plans.js';
 
 const CONDITIONS = [['normal', 'Normal operation'], ['abnormal', 'Abnormal (start-up, maintenance)'], ['emergency', 'Emergency']];
 const SOURCES = [['audit', 'Audit'], ['incident', 'Incident'], ['inspection', 'Inspection'], ['complaint', 'Complaint'], ['observation', 'Observation']];
@@ -120,6 +121,14 @@ export function viewEmsSystem() {
     const at = (key, el) => { el.id = `ems-${key}`; return el; };
     const pick = h('select', { onchange: (e) => { chosen.set(orgId, e.target.value); editAspect = editAction = editObjective = editAudit = findingFor = editPolicy = editReview = editTraining = editDrill = editContext = editRisk = editEval = editRole = editComm = editAware = editDoc = editCtl = editChange = editMon = editImp = null; tell(''); safeDraw(); } },
       facilities.map((f) => h('option', { value: f.id, selected: f.id === fid }, f.name)));
+    if (!proPlus()) {
+      // Standard: the basic records only, without the status card, report and management tools
+      body.replaceChildren(...[h('div', { style: 'width:360px;max-width:100%' }, h('label', {}, 'Facility'), pick),
+        scopes ? scopeSection(fid, scopes[0]) : null, context ? contextSection(fid, context) : null, policySection(fid, policies),
+        roles ? roleSection(fid, roles) : null, aspectSection(fid, aspects), risks ? riskSection(fid, risks) : null,
+        upgradeCard('The full set of ISO 14001 features and tools', 'Pro')].filter(Boolean));
+      return;
+    }
     body.replaceChildren(h('div', { class: 'row' }, h('div', { style: 'width:360px;max-width:100%' }, h('label', {}, 'Facility'), pick),
       h('button', { onclick: () => facilityReport(fid).catch((x) => tell('Could not make the report: ' + (x.message || x), true)) }, 'Open facility report')),
       statusCard(status),

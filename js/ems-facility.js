@@ -2,6 +2,7 @@
 // Needs the ems_* tables. The database decides what applies (ems_assess_facility); this file collects answers and shows results.
 import { S, fmt, h, sb, today } from './core.js';
 import { COUNTRIES } from './org.js';
+import { proPlus, upgradeCard } from './plans.js';
 
 const QUESTIONS = [
   ['Chemicals', [
@@ -124,12 +125,16 @@ export function viewEmsFacility() {
       out.push(h('div', { class: 'row', style: 'margin-bottom:10px' }, h('div', { style: 'width:360px;max-width:100%' }, h('label', {}, 'Facility'), pick),
         S.isAdmin ? deleteFacility(facilities.find((f) => f.id === fid)) : null));
     }
-    if (canWrite) out.push(addForm(!facilities.length));
+    const max = S.plan?.limits?.max_facilities;
+    if (canWrite && !S.isAdmin && max != null && facilities.length >= max) out.push(h('p', { class: 'muted' }, `Your plan includes ${max} ${max === 1 ? 'facility' : 'facilities'}. Contact your administrator to add more.`));
+    else if (canWrite) out.push(addForm(!facilities.length));
     else out.push(h('p', { class: 'muted' }, 'Only an owner, admin or member of this client can add facilities or change answers.'));
     const code = facilities.find((f) => f.id === fid)?.country_code;
     if (fid && !SCREENED.includes(code)) {
       const profile = profiles.find((p) => p.facility_id === fid);
       out.push(questionnaire(fid, code, profile), checklist(profile?.attributes ?? {}));
+    } else if (fid && !proPlus()) {
+      out.push(upgradeCard('Legal screening for US and German facilities', 'Pro'));
     } else if (fid) {
       const [rules, obligations, tasks] = await Promise.all([
         sb.from('ems_rules').select('id,title,citation,criteria,notes,source_url,verified_on,legal_status').then(ok),

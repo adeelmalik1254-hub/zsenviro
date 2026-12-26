@@ -7,7 +7,7 @@ import { COUNTRIES } from './org.js';
 import { loadOrgData } from './data.js';
 import { viewPeriods } from './inventory.js';
 import { LEVEL, REGS, regLevels } from './regulations.js';
-import { upgradeCard } from './plans.js';
+import { upgradeCard, proPlus, isoBasic, isoNotice } from './plans.js';
 import { regChecklist, viewRegulatory } from './regulatory.js';
 import { render } from './render.js';
 import { run } from './run.js';
@@ -74,9 +74,11 @@ export function viewRegulatoryPage() {
         h('td', {}, applies(o).map((r) => `${r.name} (${r.level})`).join('; ') || '-'),
         h('td', {}, o.id === S.orgId ? null : h('button', { onclick: () => run(async () => { S.orgId = o.id; S.periodId = null; S.regulatory = true; await loadOrgData(); }) }, 'Open')))))))));
   out.push(viewCountry());
-  out.push(viewEmsFacility() ?? '');
-  out.push(viewEmsSystem() ?? '');
-  out.push(viewRegulatory(), viewVsme() ?? '', viewPcf() ?? '', viewEudr() ?? '', viewLimits() ?? '', viewQuestionnaire() ?? '', viewClimate() ?? '', viewBuyerPack() ?? '');
+  if (isoBasic()) out.push(viewEmsFacility() ?? '', viewEmsSystem() ?? '');
+  else out.push(isoNotice());
+  const gate = (view, what) => (view && !proPlus() ? upgradeCard(what, 'Pro') : view ?? '');
+  out.push(viewRegulatory(), viewVsme() ?? '', gate(viewPcf(), 'Product carbon footprint'), gate(viewEudr(), 'EUDR traceability records'),
+    gate(viewLimits(), 'Environmental limits and test results'), viewQuestionnaire() ?? '', viewClimate() ?? '', viewBuyerPack() ?? '');
   if (S.periodId) {
     out.push(viewCbamRole() ?? '', viewCbam() ?? '');
     // installation data and importer workings are included from the plan flag allow_cbam; shown unless the flag is explicitly false (administrators always see them)

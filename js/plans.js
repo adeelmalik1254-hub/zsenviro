@@ -18,15 +18,16 @@ export async function loadPlan() {
 //    token = Paddle "client-side token" (public, safe here); prices = Paddle price ids. See supabase/functions/paddle-webhook.
 const BILLING = { env: 'sandbox', token: '', prices: { standard: '', pro: '' } };
 
-// suggested global list prices (pricing draft v5), shown only; billing stays manual
-const PRICES = [['Free', '0', '0'], ['Standard', 'USD 200', 'USD 2,000'], ['Pro', 'USD 500', 'USD 5,000'], ['Consultant / Enterprise', 'from USD 1,000', 'from USD 10,000']];
+// suggested global list prices (revised December 2026), shown only; billing stays manual
+const PRICES = [['Free', '0', '0'], ['Standard', 'USD 250', 'USD 2,500'], ['Pro', 'USD 750', 'USD 7,500'], ['Consultant / Enterprise', 'from USD 1,500', 'from USD 15,000']];
 
 const priceList = () => S.orgs.find((o) => o.id === S.orgId)?.country_code === 'PK'
   ? h('p', { class: 'muted', style: 'flex-basis:100%;margin:0' }, 'Prices for clients in Pakistan are quoted individually.')
   : h('details', { style: 'flex-basis:100%' }, h('summary', { style: 'cursor:pointer' }, 'Plans and prices'),
     h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Plan', 'Per month', 'Per year'].map((t) => h('th', {}, t)))),
       h('tbody', {}, PRICES.map((r) => h('tr', {}, r.map((c) => h('td', {}, c))))))),
-    h('p', { class: 'muted', style: 'margin:4px 0 0;font-size:13px' }, 'Consultant / Enterprise includes 5 client organisations; each extra client is about USD 900 a year.'));
+    h('h3', {}, 'What you get'), ...INCLUDES.map(([name, text]) => h('p', { style: 'margin:4px 0;font-size:13px' }, h('strong', {}, name + ': '), text)),
+    h('p', { class: 'muted', style: 'margin:4px 0 0;font-size:13px' }, 'Consultant / Enterprise includes 5 client organisations; each extra client is about USD 1,500 a year.'));
 
 const PLAN_ORDER = ['free', 'standard', 'pro', 'enterprise'];
 
@@ -61,6 +62,20 @@ export const planAllows = (flag) => !S.plan || S.plan.limits?.[flag] === true;
 
 export const can = (f) => !S.plan || S.isAdmin || S.plan.limits?.['allow_' + f] === true;
 
+// Screen checks only; the database rules are in supabase/migrations. Administrators always pass.
+const paidPlan = (names) => !S.plan || S.isAdmin || (names.includes(S.plan.plan) && !(S.plan.expires_at && new Date(S.plan.expires_at) < new Date()));
+export const isoBasic = () => paidPlan(['standard', 'pro', 'enterprise']);
+export const proPlus = () => paidPlan(['pro', 'enterprise']);
+export const consultantPlan = () => paidPlan(['enterprise']);
+export const isoNotice = () => h('div', { class: 'card muted' }, 'ZSEnviro has ISO 14001 features and tools. Basic records are in the Standard plan; the full set is in Pro and above. Contact your administrator to upgrade.');
+
+// what each plan gives the client, shown under "Plans and prices"
+const INCLUDES = [
+  ['Free', '1 period, 1 user. Scope 1 and 2 inventory, targets, client report, readiness checklists, CBAM estimator. ISO 14001: notice only.'],
+  ['Standard', 'Free, plus Scope 3, CSV import, period locking, verification record. 3 periods, 3 users, 200 MB evidence. ISO 14001 basics for 1 facility: legal checklist, scope, context, policy, roles, aspects, risks.'],
+  ['Pro', 'Standard, plus change history, verifier access, CBAM installation and importer tools, VSME data, supplier questionnaire, climate narrative, buyer data packs, product footprint, EUDR records. Full ISO 14001 features and tools, test limits and US / German legal screening. 3 facilities, 10 users, 5 GB.'],
+  ['Consultant / Enterprise', 'Everything in Pro, plus 5 client organisations, portfolio view, unlimited facilities, periods, users and evidence.']];
+
 export const upgradeCard = (what, plan) => h('div', { class: 'card muted' }, `${what} is included from the ${plan} plan. Contact your administrator to upgrade.`);
 
 export function viewPlanBar() {
@@ -76,7 +91,8 @@ export function viewPlanBar() {
     exp ? h('span', { class: 'muted' }, `Valid until ${exp.toLocaleDateString()}`) : null,
     ...up,
     !up.length && p.plan !== 'enterprise' ? h('span', { class: 'muted' }, S.isAdmin ? 'Change it under "Client plans".' : 'To upgrade, contact your administrator.') : null,
-    priceList());
+    priceList(),
+    isoBasic() ? null : h('div', { style: 'flex-basis:100%' }, isoNotice()));
 }
 
 // Administrators only: see every client's plan and change it (the database rejects anyone else)
