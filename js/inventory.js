@@ -1,5 +1,5 @@
 // ZSEnviro: Reporting periods, totals, breakdown, entry form and activity list
-import { addActivity, attachEvidence, createPeriod, deleteActivity, deletePeriod, lockPeriod, openEvidence, removeEvidence, setGwp, setSector, unlockPeriod } from './actions.js';
+import { addActivity, addSupplierFactor, attachEvidence, createPeriod, deleteActivity, deletePeriod, lockPeriod, openEvidence, removeEvidence, setGwp, setSector, unlockPeriod } from './actions.js';
 import { S, fmt, h } from './core.js';
 import { loadPeriodData } from './data.js';
 import { render } from './render.js';
@@ -110,7 +110,9 @@ export function viewEntryForm() {
   const facSel = h('select', { onchange: (e) => { F.factorId = e.target.value; F.market = ''; showFactor(); } });
   const marketSel = h('select', { onchange: (e) => { F.market = e.target.value; } });
   const marketNote = h('p', { class: 'muted', style: 'margin:4px 0 0;font-size:12px' });
-  const marketBox = h('div', { style: 'margin-bottom:10px' }, h('label', {}, 'Market-based record (supplier contract or certificate)'), marketSel, marketNote);
+  // only the company owner or an administrator may add factors (the database enforces this too)
+  const supplierBox = h('details', { style: 'margin-top:6px', ontoggle: (e) => { F.supplierOpen = e.target.open; } });
+  const marketBox = h('div', { style: 'margin-bottom:10px' }, h('label', {}, 'Market-based record (supplier contract or certificate)'), marketSel, marketNote, supplierBox);
   const count = h('p', { class: 'muted', role: 'status', style: 'margin:0 0 4px;font-size:12px' });
   const info = h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:12px' });
   const qtyLabel = h('label', {});
@@ -132,7 +134,28 @@ export function viewEntryForm() {
       ...(fallback ? [] : [h('option', { value: '' }, 'Not recorded: no default market factor for this source')]),
       ...choices.map((f) => h('option', { value: f.id, selected: f.id === F.market },
         `${f === fallback ? 'No contract or certificate: ' : ''}${factorLabel(f)}`)));
+    showSupplier(factor);
     marketNote.textContent = 'Both records are added from one quantity. Only the location-based one counts in the total. If a certificate covers only part of the purchase, enter the two parts separately.';
+  }
+  // fields only, not a <form>: this sits inside the entry form
+  function showSupplier(loc) {
+    supplierBox.hidden = !canManage();
+    if (supplierBox.hidden) return;
+    const v = (F.supplier ??= { name: '', value: '', year: new Date().getFullYear(), ref: '', gwp: 'AR5' });
+    const field = (label, key, attrs = {}) => h('div', {}, h('label', {}, label), h('input', { ...attrs, value: v[key],
+      oninput: (e) => { v[key] = e.target.value; },
+      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); addSupplierFactor(loc); } } }));
+    supplierBox.open = !!F.supplierOpen;
+    supplierBox.replaceChildren(
+      h('summary', { class: 'link', style: 'cursor:pointer' }, 'Add supplier factor'),
+      field('Supplier name', 'name'),
+      field(`Factor (kg CO2e per ${loc.unit})`, 'value', { type: 'number', step: 'any', min: '0' }),
+      field('Year the factor applies to', 'year', { type: 'number', min: '1990', max: '2100' }),
+      field('Document reference (letter, contract or certificate, with date)', 'ref'),
+      h('div', {}, h('label', {}, 'GWP set used by the supplier'), h('select', { onchange: (e) => { v.gwp = e.target.value; } },
+        ['AR4', 'AR5', 'AR6'].map((x) => h('option', { value: x, selected: x === v.gwp }, x)))),
+      h('p', { class: 'muted', style: 'margin:4px 0;font-size:12px' }, `The unit is ${loc.unit}, the same as the location-based factor. Convert the supplier's figure first if it is quoted in another unit. After adding the entry, attach the document to its market-based row.`),
+      h('button', { type: 'button', onclick: () => addSupplierFactor(loc) }, 'Save factor'));
   }
   // updates the list in place, so the search box keeps the cursor while typing
   function refresh() {
@@ -190,7 +213,7 @@ export function viewActivities(readOnly = false) {
           h('td', {}, (S.evidence?.get(String(a.id)) || []).map((e) => h('div', {},
               h('button', { class: 'link', onclick: () => openEvidence(e.path) }, e.file_name || 'file'),
               canManage() && !locked ? h('button', { class: 'link', style: 'margin-left:6px;color:var(--err)', onclick: () => removeEvidence(e) }, 'remove') : null)),
-            locked || (a.pair_id && isMarketFactor(f)) ? null : h('label', { class: 'link', style: 'cursor:pointer;display:inline-block' }, '+ attach',
+            locked ? null : h('label', { class: 'link', style: 'cursor:pointer;display:inline-block' }, '+ attach',
               h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg,.webp,.csv', style: 'display:none', onchange: (e) => attachEvidence(a.id, e.target.files[0]) }))),
           h('td', { class: 'n' }, locked || !canManage() ? '' : h('button', { class: 'link', style: 'color:var(--err)', onclick: () => deleteActivity(a.id) }, 'delete')));
       })))) : h('p', { class: 'muted' }, 'Nothing recorded for this period yet.'));

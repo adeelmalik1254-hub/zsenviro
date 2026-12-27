@@ -17,6 +17,6 @@ export function defaultMarket(factors, loc) {
 export function marketChoices(factors, loc) {
   const first = defaultMarket(factors, loc);
   const others = factors.filter((f) => isMarketFactor(f) && f.unit === loc.unit && f !== first
-    && (f.org_id || /certificate|ppa/.test(f.activity_type)));
+    && !f.retired && (f.org_id ? f.category === loc.category : /certificate|ppa/.test(f.activity_type)));
   return first ? [first, ...others] : others;
 }

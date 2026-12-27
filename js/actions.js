@@ -115,6 +115,25 @@ export const addActivity = () => run(async () => {
   await loadPeriodData(); say('Entry added.', 'ok');
 });
 
+export const addSupplierFactor = (loc) => run(async () => {
+  const v = S.form.supplier;
+  const name = v.name.trim(), ref = v.ref.trim(), value = Number(v.value), year = Number(v.year);
+  if (!name) throw new Error('Enter the supplier name.');
+  if (v.value === '' || !(value >= 0)) throw new Error('Enter a factor of 0 or more.');
+  if (!Number.isInteger(year) || year < 1990 || year > 2100) throw new Error('Enter a year between 1990 and 2100.');
+  if (!ref) throw new Error('Enter the document reference that supports this factor.');
+  const slug = name.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '_').replace(/^_|_$/g, '');
+  const { data, error } = await sb.from('emission_factors').insert({
+    org_id: S.orgId, scope: 2, scope2_method: 'market', category: loc.category, unit: loc.unit,
+    activity_type: `supplier_${slug}_${loc.category}`, kg_co2e_per_unit: value,
+    source: `${name} - ${ref}`, valid_year: year, gwp_basis: v.gwp,
+  }).select('*').single();
+  if (error) throw error;
+  S.factors.push(data);
+  S.form.market = data.id; S.form.supplier = null; S.form.supplierOpen = false;
+  say('Supplier factor saved and selected. Enter the quantity and click Add.', 'ok');
+});
+
 const EV_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'text/csv'];
 
 export const attachEvidence = (activityId, file) => run(async () => {
