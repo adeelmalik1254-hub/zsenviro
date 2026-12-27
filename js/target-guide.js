@@ -1,5 +1,7 @@
 // ZSEnviro: plain-language directions for the base year and reduction target
 import { S, fmt, h, sb, today } from './core.js';
+import { proPlus } from './plans.js';
+import { upgradeNote } from './planning-ui.js';
 
 const small = 'margin:0 0 6px;font-size:13px';
 // straight-line cuts, percent of the base year per year. Guides only: none of these validates a target.
@@ -10,11 +12,13 @@ export const BENCHMARKS = [
   { id: 'nz2050', label: 'Net zero by 2050 (90% cut)', rate: (base) => (base < 2050 ? 90 / (2050 - base) : 0), about: 'A straight line from your base year to a 90% cut in 2050.' },
   { id: 'custom', label: 'My own rate (buyer or other requirement)', rate: (base, own) => (+own > 0 ? +own : 0), about: 'Enter the yearly cut your buyer, lender or group asks for.' },
 ];
-export const benchmarkOf = (tg) => BENCHMARKS.find((b) => b.id === tg.bench) ?? BENCHMARKS[0];
+// choosing a benchmark is Pro and above; other plans compare with the first (1.5°C) and any saved choice is kept for an upgrade
+export const benchmarkOf = (tg) => (proPlus() && BENCHMARKS.find((b) => b.id === tg.bench)) || BENCHMARKS[0];
 // total cut a pace implies between two years
 export const cutFor = (rate, base, target) => +Math.min(100, Math.max(0, rate * (target - base))).toFixed(1);
 
 export function benchmarkPicker(tg, save, redraw) {
+  if (!proPlus()) return upgradeNote('Pro and Consultant / Enterprise let you compare your target with other benchmarks, including net zero by 2050 and your buyer\'s own rate.');
   const extra = h('div', {});
   const draw = () => {
     const b = benchmarkOf(tg), base = S.periods.find((p) => p.id === tg.base), by = base ? +base.end_date.slice(0, 4) : 0, year = +tg.year;
