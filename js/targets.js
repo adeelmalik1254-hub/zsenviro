@@ -5,6 +5,7 @@ import { render } from './render.js';
 import { targetTools } from './target-tools.js';
 import { sget, ssave } from './settings.js';
 import { period } from './util.js';
+import { baseGuide, howToRead, planTable } from './target-guide.js';
 
 // ── Intensity metrics and reduction target (inputs saved per client in the database)
 // a setting address is [kind, periodId]; values live in client_settings
@@ -35,12 +36,18 @@ export async function targetModel(cur) {
     intensity: [['Scope 1 + 2 (location-based)', a.s12], ['Scope 3', a.s3], ['Total S1 + 2 + 3', a.all]].map(([label, v]) => ({ label, v, perUnit: o ? v / o : null, perRev: rv ? v / rv : null })) };
   if (a.s3 === 0) m.notes.push('No Scope 3 entries recorded for this period, so any total or target that includes Scope 3 is incomplete.');
   const bp = S.periods.find((x) => x.id === tg.base);
+  m.plan = [];
   if (bp && defs.every((d) => d.pct > 0) && m.year > 0) {
     m.baseLabel = bp.label;
-    if (bp.id === cur.id) m.notes.push('The current period is the baseline.');
+    let bpts = a;
+    if (bp.id !== cur.id) bpts = parts((await sb.from('v_period_totals').select('*').eq('period_id', bp.id).maybeSingle()).data);
+    // the most a client can emit in each year to stay on the straight line to the target
+    const first = +bp.end_date.slice(0, 4);
+    if (m.year > first && m.year - first <= 40) m.plan = defs.map((d) => ({ label: d.label, pct: d.pct, yearly: d.pct / (m.year - first),
+      rows: Array.from({ length: m.year - first + 1 }, (_, i) => ({ year: first + i, max: tgCalc(d.pick(bpts), 0, first, first + i, m.year, d.pct).path })) }));
+    if (bp.id === cur.id) m.notes.push('You are viewing the base year. Add the next year, then switch to it to see your progress.');
     else {
-      const r = await sb.from('v_period_totals').select('*').eq('period_id', bp.id).maybeSingle();
-      const bpts = parts(r.data), by = +bp.end_date.slice(0, 4), cy = +cur.end_date.slice(0, 4);
+      const by = +bp.end_date.slice(0, 4), cy = +cur.end_date.slice(0, 4);
       for (const d of defs) {
         const base = d.pick(bpts), now = d.pick(a), c = tgCalc(base, now, by, cy, m.year, d.pct);
         m.targets.push({ label: d.label, pct: d.pct, base, now, target: c.target, path: c.path, change: c.change, ahead: c.ahead });
@@ -74,12 +81,13 @@ export function viewTargets() {
       lines.push(h('p', {}, h('strong', {}, t.label + ': '), `baseline ${m.baseLabel} ${fmt(t.base, 3)} tCO2e, target ${fmt(t.target, 3)} tCO2e by ${m.year} (-${t.pct}%). Change so far: ${t.change == null ? 'no baseline data' : fmt(t.change, 1) + '%'}. `,
         h('strong', {}, t.ahead ? 'On or ahead of' : 'Behind'), ` the straight-line path (about ${fmt(t.path, 3)} tCO2e expected for ${cur.label}).`));
     if (m.intensityChange) lines.push(h('p', { class: 'muted' }, m.intensityChange));
+    for (const p of m.plan) lines.push(planTable(p, +cur.end_date.slice(0, 4), m.baseLabel));
     out.replaceChildren(...lines);
   };
   const fld = (label, store, key, k, props) => h('div', {}, h('label', {}, label),
     h('input', { ...props, value: store[k] ?? '', oninput: (e) => { store[k] = e.target.value; jset(key, store); later(); draw().catch((x) => say(x.message || String(x))); } }));
   const baseSel = h('select', { onchange: (e) => { tg.base = e.target.value; jset(tgKey(), tg); later(); draw().catch(() => {}); } },
-    h('option', { value: '' }, 'Choose baseline period…'), S.periods.map((x) => h('option', { value: x.id, selected: x.id === tg.base }, x.label)));
+    h('option', { value: '' }, 'Choose base year…'), S.periods.map((x) => h('option', { value: x.id, selected: x.id === tg.base }, x.label)));
   const scopeSel = h('select', { onchange: (e) => { tg.scope = e.target.value; jset(tgKey(), tg); render(); } },
     [['12', 'Scope 1 + 2 (location-based)'], ['123', 'Scope 1 + 2 + 3 combined'], ['split', 'Scope 1 + 2 and Scope 3 separately']]
       .map(([v, l]) => h('option', { value: v, selected: v === bound() }, l)));
@@ -88,9 +96,10 @@ export function viewTargets() {
   return h('div', { class: 'card' }, h('h2', {}, 'Intensity and reduction target'),
     h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:13px' }, `Inputs for ${cur.label} and the target are saved to the database. Intensity is shown for Scope 1 + 2 (location-based), Scope 3 and the total. Choose the target boundary below.`),
     outputFields(cur, it, () => { jset(itKey(cur.id), it); later(); draw().catch((x) => say(x.message || String(x))); }),
-    h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Target boundary'), scopeSel), h('div', {}, h('label', {}, 'Baseline period'), baseSel),
+    baseGuide(cur, tg, () => { jset(tgKey(), tg); render(); }),
+    h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Target boundary'), scopeSel), h('div', {}, h('label', {}, 'Base year'), baseSel),
       fld(bound() === 'split' ? 'Scope 1 + 2 reduction target (%)' : 'Reduction target (%)', tg, tgKey(), 'pct', { type: 'number', step: 'any', min: '0', max: '100' }),
       bound() === 'split' ? fld('Scope 3 reduction target (%)', tg, tgKey(), 'pct3', { type: 'number', step: 'any', min: '0', max: '100' }) : null,
       fld('Target year', tg, tgKey(), 'year', { type: 'number', step: '1', min: '2000' })),
-    out, tools);
+    out, howToRead(), tools);
 }

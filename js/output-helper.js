@@ -24,6 +24,23 @@ const BY_SECTOR = {
 // a head count or a floor area is not added up month by month
 const NOT_ADDITIVE = ['employee', 'square metre of floor area', 'hectare', 'head of livestock', 'user'];
 
+// ways to work out the yearly quantity; each returns '' until every figure is in
+const n = (v) => (v === '' || v == null || !(Number(v) >= 0) ? null : Number(v));
+const calc = (fn) => (v) => { const x = v.map(n); if (x.includes(null)) return ''; const r = fn(...x); return r >= 0 ? +r.toFixed(6) : ''; };
+export function methodsFor(unit) {
+  const additive = !NOT_ADDITIVE.includes(unit);
+  return [
+    { id: 'total', label: 'I already know the yearly total' },
+    additive && { id: 'monthly', label: 'Add up monthly figures' },
+    additive && { id: 'stock', label: 'From sales and stock', fields: ['Sold in the year', 'Stock at end of year', 'Stock at start of year'], formula: 'sold + end stock - start stock', run: calc((a, b, c) => a + b - c) },
+    additive && { id: 'daily', label: 'Average per day x working days', fields: ['Average per working day', 'Working days in the year'], formula: 'per day x days', run: calc((a, b) => a * b) },
+    additive && { id: 'batch', label: 'Number of batches x size of each', fields: ['Number of batches, loads or lots', `Average ${unit || 'quantity'} in each`], formula: 'batches x size', run: calc((a, b) => a * b) },
+    unit === 'tonne' && { id: 'weight', label: 'From number of items x weight of each', fields: ['Number of items', 'Average weight of one item (kg)'], formula: 'items x kg / 1000', run: calc((a, b) => (a * b) / 1000) },
+    unit === 'tonne-km' && { id: 'trips', label: 'Trips x load x distance', fields: ['Number of trips', 'Average load (tonnes)', 'Average distance (km)'], formula: 'trips x tonnes x km', run: calc((a, b, c) => a * b * c) },
+    !additive && { id: 'average', label: 'Average of start and end of year', fields: ['At start of year', 'At end of year'], formula: '(start + end) / 2', run: calc((a, b) => (a + b) / 2) },
+  ].filter(Boolean);
+}
+
 export function monthsOf(start, end) {
   const out = [];
   let [y, m] = String(start).split('-').map(Number);
@@ -52,9 +69,10 @@ export function outputFields(cur, it, save) {
   // shown before the user chooses; stored only once an output is entered
   const proposed = it.unit || hasOutput() ? '' : others[0]?.unit || suggested[0] || '';
   let custom = false;
+  // records saved with monthly figures before there was a method list
+  if (!it.method && it.months) it.method = 'monthly';
   const unit = () => it.unit || (custom ? '' : proposed);
   const root = h('div', {});
-  let monthsOpen = false;
 
   function draw() {
     const u = unit();
@@ -72,10 +90,10 @@ export function outputFields(cur, it, save) {
     const isOther = custom || (!!u && !known.includes(u));
 
     const total = h('input', { type: 'number', step: 'any', min: '0', value: it.output ?? '', placeholder: 'Total for the year',
-      oninput: (e) => { it.output = e.target.value; delete it.months; if (!it.unit && proposed) it.unit = proposed; save(); warn(); } });
+      oninput: (e) => { it.output = e.target.value; if (!it.unit && proposed) it.unit = proposed; save(); warn(); } });
 
     // one-click values from data already entered elsewhere in the app
-    const use = (value, text) => h('button', { type: 'button', class: 'link', onclick: () => { it.output = String(value); if (u) it.unit = u; delete it.months; save(); draw(); } }, text);
+    const use = (value, text) => h('button', { type: 'button', class: 'link', onclick: () => { it.output = String(value); if (u) it.unit = u; it.method = 'total'; delete it.months; delete it.inputs; save(); draw(); } }, text);
     const cbam = sget(S.orgId, 'cbam', cur.id);
     const made = (cbam.inst || []).flatMap((i) => i.products || []).reduce((n, p) => n + (+p.tonnes || 0), 0) || +cbam.tonnes || 0;
     const fills = [
@@ -84,17 +102,26 @@ export function outputFields(cur, it, save) {
     ].filter(Boolean);
 
     const months = monthsOf(cur.start_date, cur.end_date);
-    const monthly = !u || NOT_ADDITIVE.includes(u) || !months.length ? null
-      : h('details', { style: 'margin-top:8px', ontoggle: (e) => { monthsOpen = e.target.open; } },
-        h('summary', { class: 'link', style: 'cursor:pointer' }, 'I only have monthly figures: add them up for me'),
-        h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:6px' },
-          months.map((m) => h('div', {}, h('label', {}, new Date(`${m}-15`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })),
-            h('input', { type: 'number', step: 'any', min: '0', value: it.months?.[m] ?? '', oninput: (e) => {
-              (it.months ??= {})[m] = e.target.value; it.output = String(sumMonths(it.months)); total.value = it.output;
-              if (!it.unit && proposed) it.unit = proposed; save(); warn();
-            } })))),
-        hint('The total above updates as you type. Fill every month, or the total will be too low.'));
-    if (monthly) monthly.open = monthsOpen;
+    const methods = methodsFor(u).filter((m) => m.id !== 'monthly' || months.length);
+    const method = methods.find((m) => m.id === it.method) || methods[0];
+    total.readOnly = method.id !== 'total';
+    const setOutput = (value) => { it.output = String(value); total.value = it.output; if (!it.unit && proposed) it.unit = proposed; save(); warn(); };
+    const methodSel = h('select', { onchange: (e) => { it.method = e.target.value; delete it.inputs; if (it.method !== 'monthly') delete it.months; draw(); } },
+      methods.map((m) => h('option', { value: m.id, selected: m.id === method.id }, m.label)));
+    const number = (label, value, onInput) => h('div', {}, h('label', {}, label), h('input', { type: 'number', step: 'any', min: '0', value: value ?? '', oninput: (e) => onInput(e.target.value) }));
+    let panel = null;
+    if (method.id === 'monthly') {
+      panel = h('div', {},
+        h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px' },
+          months.map((m) => number(new Date(`${m}-15`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }), it.months?.[m],
+            (v) => { (it.months ??= {})[m] = v; setOutput(sumMonths(it.months)); }))),
+        hint('The total updates as you type. Fill every month, or the total will be too low.'));
+    } else if (method.run) {
+      const result = hint('');
+      const show = () => { const v = method.run(method.fields.map((_, i) => it.inputs?.[i])); result.textContent = v === '' ? `Fill every box. Calculation: ${method.formula}.` : `${method.formula} = ${fmt(v, 3)} ${u}`; return v; };
+      panel = h('div', {}, h('div', { class: 'row' }, method.fields.map((label, i) => number(label, it.inputs?.[i], (x) => { (it.inputs ??= [])[i] = x; setOutput(show()); }))), result);
+      show();
+    }
 
     const warnings = h('div', {});
     function warn() {
@@ -102,7 +129,7 @@ export function outputFields(cur, it, save) {
       if (hasOutput() && !unit()) lines.push(`Choose what your ${it.output} counts, for example tonne or piece.`);
       const diff = others.find((x) => unit() && x.unit !== unit());
       if (diff) lines.push(`${diff.label} uses "${diff.unit}". Use the same unit every year, or the years cannot be compared.`);
-      const filled = Object.values(it.months || {}).filter((v) => v !== '').length;
+      const filled = method.id === 'monthly' ? Object.values(it.months || {}).filter((v) => v !== '').length : 0;
       if (filled && filled < months.length) lines.push(`${filled} of ${months.length} months entered.`);
       warnings.replaceChildren(...lines.map(hint));
     }
@@ -123,8 +150,9 @@ export function outputFields(cur, it, save) {
       h('div', { class: 'row', style: 'margin-top:8px' },
         h('div', {}, h('label', {}, 'What do you count?'), sel),
         isOther ? h('div', {}, h('label', {}, 'Your unit'), h('input', { value: it.unit ?? '', placeholder: 'e.g. carton', oninput: (e) => { it.unit = e.target.value.trim(); save(); warn(); } })) : null,
+        h('div', {}, h('label', {}, 'How do you want to work it out?'), methodSel),
         h('div', {}, h('label', {}, u ? `How many (${u}) in the year?` : 'How many in the year?'), total)),
-      ...fills, ...(monthly ? [monthly] : []), warnings,
+      ...(panel ? [panel] : []), ...fills, warnings,
       h('p', { style: 'margin:12px 0 4px' }, h('strong', {}, '2. Sales (optional)')),
       h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Revenue in period (full amount)'), revenue, revNote)),
       h('p', { style: 'margin:12px 0 4px' }, h('strong', {}, '3. Your reduction target')));

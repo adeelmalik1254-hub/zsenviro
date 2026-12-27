@@ -74,7 +74,7 @@ export function targetTools(cur) {
       : [{ label: 'Scope 1 + 2', pick: s12, pct: +tg.pct, scope: 's12' }, ...(split ? [{ label: 'Scope 3', pick: s3, pct: +tg.pct3, scope: 's3' }] : [])];
     const by = base ? +base.end_date.slice(0, 4) : 0, ready = base && year > by && defs.every((d) => d.pct > 0);
     const kids = [], needs = [];
-    if (!ready) kids.push(note('Choose a baseline period, a reduction percentage and a later target year to see the chart.'));
+    if (!ready) kids.push(note('Choose a base year, a reduction percentage and a later target year to see the chart.'));
     else for (const d of defs) {
       const baseValue = d.pick(data.find((t) => t.period_id === base.id));
       const actuals = S.periods.map((p) => ({ year: +p.end_date.slice(0, 4), t: data.find((t) => t.period_id === p.id) })).filter((a) => a.t)
