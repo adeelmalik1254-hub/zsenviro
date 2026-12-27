@@ -5,7 +5,7 @@ import { render } from './render.js';
 import { targetTools } from './target-tools.js';
 import { sget, ssave } from './settings.js';
 import { period } from './util.js';
-import { baseGuide, howToRead, planTable } from './target-guide.js';
+import { baseGuide, benchmarkPicker, howToRead, planTable } from './target-guide.js';
 
 // ── Intensity metrics and reduction target (inputs saved per client in the database)
 // a setting address is [kind, periodId]; values live in client_settings
@@ -81,7 +81,7 @@ export function viewTargets() {
       lines.push(h('p', {}, h('strong', {}, t.label + ': '), `baseline ${m.baseLabel} ${fmt(t.base, 3)} tCO2e, target ${fmt(t.target, 3)} tCO2e by ${m.year} (-${t.pct}%). Change so far: ${t.change == null ? 'no baseline data' : fmt(t.change, 1) + '%'}. `,
         h('strong', {}, t.ahead ? 'On or ahead of' : 'Behind'), ` the straight-line path (about ${fmt(t.path, 3)} tCO2e expected for ${cur.label}).`));
     if (m.intensityChange) lines.push(h('p', { class: 'muted' }, m.intensityChange));
-    for (const p of m.plan) lines.push(planTable(p, +cur.end_date.slice(0, 4), m.baseLabel));
+    for (const p of m.plan) lines.push(planTable(p, +cur.end_date.slice(0, 4), m.baseLabel, tg));
     out.replaceChildren(...lines);
   };
   const fld = (label, store, key, k, props) => h('div', {}, h('label', {}, label),
@@ -101,5 +101,6 @@ export function viewTargets() {
       fld(bound() === 'split' ? 'Scope 1 + 2 reduction target (%)' : 'Reduction target (%)', tg, tgKey(), 'pct', { type: 'number', step: 'any', min: '0', max: '100' }),
       bound() === 'split' ? fld('Scope 3 reduction target (%)', tg, tgKey(), 'pct3', { type: 'number', step: 'any', min: '0', max: '100' }) : null,
       fld('Target year', tg, tgKey(), 'year', { type: 'number', step: '1', min: '2000' })),
+    benchmarkPicker(tg, () => { jset(tgKey(), tg); render(); }, () => { jset(tgKey(), tg); draw().catch(() => {}); }),
     out, howToRead(), tools);
 }

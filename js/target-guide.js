@@ -2,8 +2,36 @@
 import { S, fmt, h, sb, today } from './core.js';
 
 const small = 'margin:0 0 6px;font-size:13px';
-// SBTi's common 1.5°C near-term rate for Scope 1 and 2, percent of the base year per year; a guide, not a validation
-const BENCHMARK = 4.2;
+// straight-line cuts, percent of the base year per year. Guides only: none of these validates a target.
+export const BENCHMARKS = [
+  { id: 'sbti15', label: '1.5°C company pace (SBTi)', rate: () => 4.2, about: 'SBTi minimum for Scope 1 and 2 near-term targets.' },
+  { id: 'ipcc15', label: '1.5°C global average (IPCC)', rate: () => 43 / 11, about: 'IPCC AR6: world greenhouse gases 43% below 2019 by 2030, spread evenly. A global figure, not a company rule.' },
+  { id: 'wb2c', label: 'Well-below 2°C (SBTi)', rate: () => 2.5, about: 'SBTi minimum for Scope 3 near-term targets. Not enough for SBTi Scope 1 and 2.' },
+  { id: 'nz2050', label: 'Net zero by 2050 (90% cut)', rate: (base) => (base < 2050 ? 90 / (2050 - base) : 0), about: 'A straight line from your base year to a 90% cut in 2050.' },
+  { id: 'custom', label: 'My own rate (buyer or other requirement)', rate: (base, own) => (+own > 0 ? +own : 0), about: 'Enter the yearly cut your buyer, lender or group asks for.' },
+];
+export const benchmarkOf = (tg) => BENCHMARKS.find((b) => b.id === tg.bench) ?? BENCHMARKS[0];
+// total cut a pace implies between two years
+export const cutFor = (rate, base, target) => +Math.min(100, Math.max(0, rate * (target - base))).toFixed(1);
+
+export function benchmarkPicker(tg, save, redraw) {
+  const extra = h('div', {});
+  const draw = () => {
+    const b = benchmarkOf(tg), base = S.periods.find((p) => p.id === tg.base), by = base ? +base.end_date.slice(0, 4) : 0, year = +tg.year;
+    const rate = by ? b.rate(by, tg.benchRate) : 0, cut = rate && year > by ? cutFor(rate, by, year) : 0;
+    extra.replaceChildren(...[
+      h('p', { class: 'muted', style: small }, b.about),
+      cut ? h('button', { type: 'button', class: 'link', onclick: () => { tg.pct = String(cut); save(); } }, `Use this as my target: ${fmt(cut, 1)}% by ${year}`) : null,
+    ].filter(Boolean));
+  };
+  const own = h('div', {}, h('label', {}, 'My yearly cut (% of base year)'), h('input', { type: 'number', step: 'any', min: '0', max: '100', value: tg.benchRate ?? '',
+    oninput: (e) => { tg.benchRate = e.target.value; redraw(); draw(); } }));
+  own.hidden = benchmarkOf(tg).id !== 'custom';
+  const sel = h('select', { onchange: (e) => { tg.bench = e.target.value; own.hidden = tg.bench !== 'custom'; redraw(); draw(); } },
+    BENCHMARKS.map((b) => h('option', { value: b.id, selected: b === benchmarkOf(tg) }, b.label)));
+  draw();
+  return h('div', { style: 'margin:0 0 8px' }, h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Compare my target with'), sel), own), extra);
+}
 
 // checks each period as a base year, oldest first; the recommended one is the oldest that passes
 export function checkBaseYears(periods, totals, now) {
@@ -55,13 +83,16 @@ export function baseGuide(cur, tg, save) {
     baseAdvice(tg, save));
 }
 
-export function planTable(plan, curYear, baseLabel) {
-  const pace = plan.yearly > BENCHMARK ? 'This is faster than' : plan.yearly < BENCHMARK ? 'This is slower than' : 'This matches';
+export function planTable(plan, curYear, baseLabel, tg) {
+  const b = benchmarkOf(tg), first = plan.rows[0].year, base = plan.rows[0].max, rate = b.rate(first, tg.benchRate);
+  const pace = plan.yearly > rate + 0.05 ? 'This is faster than' : plan.yearly < rate - 0.05 ? 'This is slower than' : 'This matches';
   return h('div', { style: 'margin:10px 0' },
     h('p', { style: small }, h('strong', {}, `${plan.label}: your year-by-year limit`), ` (base year ${baseLabel}, -${fmt(plan.pct, 1)}%)`),
-    h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Year'), h('th', { class: 'num' }, 'Emit no more than (tCO2e)'))),
-      h('tbody', {}, plan.rows.map((r) => h('tr', { style: r.year === curYear ? 'font-weight:600' : '' }, h('td', {}, r.year), h('td', { class: 'num' }, fmt(r.max, 2)))))),
-    h('p', { class: 'muted', style: small }, `You need to cut about ${fmt(plan.yearly, 1)}% of the base year each year. ${pace} the common 1.5°C benchmark of about ${BENCHMARK}% a year (set for Scope 1 and 2).`));
+    h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Year'), h('th', { class: 'num' }, 'Your target: no more than (tCO2e)'), rate ? h('th', { class: 'num' }, 'Benchmark (tCO2e)') : null)),
+      h('tbody', {}, plan.rows.map((r) => h('tr', { style: r.year === curYear ? 'font-weight:600' : '' }, h('td', {}, r.year), h('td', { class: 'num' }, fmt(r.max, 2)),
+        rate ? h('td', { class: 'num' }, fmt(base * (1 - cutFor(rate, first, r.year) / 100), 2)) : null)))),
+    h('p', { class: 'muted', style: small }, `You need to cut about ${fmt(plan.yearly, 1)}% of the base year each year.`,
+      rate ? ` ${pace} the benchmark "${b.label}" at about ${fmt(rate, 1)}% a year.` : ' Enter your own yearly rate to compare.'));
 }
 
 export function howToRead() {
