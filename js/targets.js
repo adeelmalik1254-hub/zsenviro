@@ -1,5 +1,6 @@
 // ZSEnviro: Intensity metrics and reduction targets
 import { S, fmt, h, say, sb } from './core.js';
+import { outputFields } from './output-helper.js';
 import { render } from './render.js';
 import { targetTools } from './target-tools.js';
 import { sget, ssave } from './settings.js';
@@ -46,7 +47,7 @@ export async function targetModel(cur) {
       }
       if (bound !== '12' && ((bpts.s3 > 0) !== (a.s3 > 0)))
         m.notes.push('Scope 3 was recorded in only one of the two periods, so the comparison is not like-for-like. Complete Scope 3 for both periods before relying on it.');
-      const bo = +jget(itKey(bp.id)).output, k = defs[0].pick;
+      const before = jget(itKey(bp.id)), bo = before.unit === it.unit ? +before.output : 0, k = defs[0].pick;
       if (o > 0 && bo > 0) m.intensityChange = `${defs[0].label} intensity per ${m.unit} changed from ${fmt(k(bpts) / bo, 4)} to ${fmt(k(a) / o, 4)}.`;
     }
   }
@@ -66,7 +67,7 @@ export function viewTargets() {
     lines.push(h('p', {}, h('strong', {}, `Scope 1 + 2 (location-based): ${fmt(a.s12, 3)} tCO2e`), '  |  ',
       h('strong', {}, `Scope 3: ${fmt(a.s3, 3)} tCO2e`), '  |  ', h('strong', {}, `Total S1 + 2 + 3: ${fmt(a.all, 3)} tCO2e`)));
     const hasU = m.intensity[0].perUnit != null, hasR = m.intensity[0].perRev != null;
-    if (hasU) lines.push(h('p', {}, `Per ${m.unit} produced: Scope 1 + 2 ${fmt(m.intensity[0].perUnit, 4)}, Scope 3 ${fmt(m.intensity[1].perUnit, 4)}, total ${fmt(m.intensity[2].perUnit, 4)} tCO2e`));
+    if (hasU) lines.push(h('p', {}, `Per ${m.unit}: Scope 1 + 2 ${fmt(m.intensity[0].perUnit, 4)}, Scope 3 ${fmt(m.intensity[1].perUnit, 4)}, total ${fmt(m.intensity[2].perUnit, 4)} tCO2e`));
     if (hasR) lines.push(h('p', {}, `Per million revenue: Scope 1 + 2 ${fmt(m.intensity[0].perRev, 3)}, Scope 3 ${fmt(m.intensity[1].perRev, 3)}, total ${fmt(m.intensity[2].perRev, 3)} tCO2e`));
     for (const n of m.notes) lines.push(h('p', { class: 'muted' }, n));
     for (const t of m.targets)
@@ -86,9 +87,7 @@ export function viewTargets() {
   tools = targetTools(cur);
   return h('div', { class: 'card' }, h('h2', {}, 'Intensity and reduction target'),
     h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:13px' }, `Inputs for ${cur.label} and the target are saved to the database. Intensity is shown for Scope 1 + 2 (location-based), Scope 3 and the total. Choose the target boundary below.`),
-    h('div', { class: 'row' }, fld('Output in period', it, itKey(cur.id), 'output', { type: 'number', step: 'any', min: '0' }),
-      fld('Output unit (e.g. tonne, garment)', it, itKey(cur.id), 'unit', { placeholder: 'unit' }),
-      fld('Revenue in period (millions)', it, itKey(cur.id), 'revenue', { type: 'number', step: 'any', min: '0' })),
+    outputFields(cur, it, () => { jset(itKey(cur.id), it); later(); draw().catch((x) => say(x.message || String(x))); }),
     h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Target boundary'), scopeSel), h('div', {}, h('label', {}, 'Baseline period'), baseSel),
       fld(bound() === 'split' ? 'Scope 1 + 2 reduction target (%)' : 'Reduction target (%)', tg, tgKey(), 'pct', { type: 'number', step: 'any', min: '0', max: '100' }),
       bound() === 'split' ? fld('Scope 3 reduction target (%)', tg, tgKey(), 'pct3', { type: 'number', step: 'any', min: '0', max: '100' }) : null,
