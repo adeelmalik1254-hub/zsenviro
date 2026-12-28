@@ -103,9 +103,9 @@ export function viewTargets() {
   tools = targetTools(cur);
   return h('div', { class: 'card' }, h('h2', {}, 'Intensity and reduction target'),
     h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:13px' }, `Inputs for ${cur.label} and the target are saved to the database. Intensity is shown for Scope 1 + 2 (location-based), Scope 3 and the total. Choose the target boundary below.`),
-    part('tg-output', 'Output and sales (steps 1 and 2)',
+    part('tg-output', 'Tell us what you deliver', 'Steps 1 and 2: your output and sales for the year',
       outputFields(cur, it, () => { jset(itKey(cur.id), it); later(); draw().catch((x) => say(x.message || String(x))); })),
-    part('tg-target', '3. Your reduction target',
+    part('tg-target', 'Set your reduction goal', 'Step 3: base year, how much to cut and by when',
     baseGuide(cur, tg, () => { jset(tgKey(), tg); render(); }),
     auto,
     h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Target boundary'), scopeSel), h('div', {}, h('label', {}, 'Base year'), baseSel),
@@ -113,6 +113,6 @@ export function viewTargets() {
       bound() === 'split' ? fld('Scope 3 reduction target (%)', tg, tgKey(), 'pct3', { type: 'number', step: 'any', min: '0', max: '100' }) : null,
       fld('Target year', tg, tgKey(), 'year', { type: 'number', step: '1', min: '2000' })),
     benchmarkPicker(tg, () => { jset(tgKey(), tg); render(); }, () => { jset(tgKey(), tg); draw().catch(() => {}); })),
-    part('tg-results', 'Results and year-by-year progress', out, howToRead()),
-    part('tg-tools', 'Chart and action plan', tools));
+    part('tg-results', 'How are you doing?', 'Results, intensity and year-by-year progress', out, howToRead()),
+    part('tg-tools', 'Your path to the goal', 'Chart and action plan', tools));
 }

@@ -103,7 +103,8 @@ function recalculation(org) {
 }
 
 export function boundaryTools(org) {
-  return h('div', {}, ...(proPlus() ? [part('bnd-register', 'Register of sites, vehicles and sources', register()),
-    part('bnd-scope3', 'Scope 3 screening (15 categories)', screening()), part('bnd-recalc', 'Base-year recalculation check', recalculation(org))]
+  return h('div', {}, ...(proPlus() ? [part('bnd-register', 'Your sites, vehicles and equipment', 'Register of emission sources, so nothing is missed', register()),
+    part('bnd-scope3', 'Emissions across your value chain', 'Scope 3 screening of all 15 categories', screening()),
+    part('bnd-recalc', 'Is your base year still a fair comparison?', 'Base-year recalculation check', recalculation(org))]
     : [upgradeNote('Pro and Consultant / Enterprise add a register of sites and sources with a completeness check, Scope 3 screening of all 15 categories, and an automatic base-year recalculation check with a restatement log.')]));
 }

@@ -19,6 +19,21 @@
   header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
   h1 { font-size: 20px; margin: 0; }
   h2 { font-size: 15px; margin: 0 0 12px; }
+  .fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; }
+  .fold > summary::-webkit-details-marker { display: none; }
+  .fold > summary::before { content: ""; flex: none; width: 7px; height: 7px; border: solid var(--brand); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .15s; }
+  .fold[open] > summary::before { transform: rotate(45deg); }
+  .fold > summary:hover { background: color-mix(in srgb, var(--brand) 9%, transparent); }
+  .fold > summary:focus-visible { outline: 2px solid var(--brand); }
+  .fold-title { display: block; font-weight: 600; }
+  .fold-about { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
+  .fold-1 > summary .fold-title { font-size: 19px; color: var(--brand); }
+  .fold-2 { margin-top: 12px; }
+  .fold-2 > summary { background: color-mix(in srgb, var(--brand) 11%, transparent); border-left: 4px solid var(--brand); }
+  .fold-2 > summary .fold-title { font-size: 16px; }
+  .fold-3 { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
+  .fold-3 > summary .fold-title { font-size: 14px; }
+  .fold-body { padding: 8px 4px 4px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
   .grow { flex: 1 1 160px; }

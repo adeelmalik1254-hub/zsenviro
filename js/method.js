@@ -13,7 +13,7 @@ export function viewMethod() {
   return h('div', { class: 'card' },
     h('h2', {}, 'Inventory boundary and base year'),
     h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:13px' }, 'Auditors, banks and buyers expect these to be stated. They are saved for the client and shown in the report.'),
-    part('bnd-details', 'Boundary and base-year details',
+    part('bnd-details', 'What your footprint includes', 'Boundary, base year and recalculation policy for your report',
     h('div', { style: 'display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px' },
       h('div', {}, h('label', {}, 'Consolidation approach'),
         h('select', { onchange: (e) => save({ bnd: e.target.value }) }, BOUNDARIES.map(([v, t]) => h('option', { value: v, selected: bndGet(org.id) === v }, t)))),
