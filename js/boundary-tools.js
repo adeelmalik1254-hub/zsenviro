@@ -1,15 +1,16 @@
 // ZSEnviro: boundary tools. Free: drafted text and ready policy. Pro and above: register, completeness check, Scope 3 screening, recalculation check
 import { S, fmt, h, say, sb } from './core.js';
+import { part } from './fold.js';
 import { proPlus } from './plans.js';
 import { SCOPE3_CATEGORIES, SOURCE_KINDS, completeness, draftBoundary, readyPolicy, recalcCheck } from './planning-logic.js';
-import { button, listGet, listSave, note, pick, sub, table, text, upgradeNote, warn } from './planning-ui.js';
+import { button, listGet, listSave, note, pick, table, text, upgradeNote, warn } from './planning-ui.js';
 import { render } from './render.js';
 import { baseYearGet, bndGet, bndName, coGet } from './regulations.js';
 import { sget, ssave } from './settings.js';
 
 const categories = () => S.activities.map((a) => S.factors.find((f) => f.id === a.factor_id)?.category).filter(Boolean);
 
-function helpers(org) {
+export function boundaryHelpers(org) {
   const c = coGet(org.id), save = (patch) => { ssave(org.id, 'eu_exports', null, { ...coGet(org.id), ...patch }); render(); };
   const replace = (field, value) => { if (!c[field]?.trim() || confirm('Replace the text already there?')) save({ [field]: value }); };
   return h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' },
@@ -31,7 +32,6 @@ function register() {
     }));
     const issues = completeness(items, categories());
     out.replaceChildren(
-      sub('Register of sites, vehicles and sources'),
       items.length ? table(['Name', 'What it uses', 'In or out', 'Reason if excluded', ''], items.map((it, i) => [
         text(it.name, (v) => set(i, { name: v }), { placeholder: 'e.g. Head office, 20 patrol cars' }),
         kinds(it, i),
@@ -52,7 +52,7 @@ function screening() {
       ssave(S.orgId, 'scope3_screen', null, { rows: { ...rows, [n]: { ...rows[n], ...patch } } }); draw(); };
     const count = (n) => S.activities.filter((a) => a.scope === 3 && a.scope3_category === n).length;
     const open = SCOPE3_CATEGORIES.filter((_, i) => !saved[i + 1]?.status && !count(i + 1)).length;
-    out.replaceChildren(sub('Scope 3 screening (15 categories)'),
+    out.replaceChildren(
       note(open ? `${open} categories still to assess.` : 'All categories have been assessed.'),
       table(['Category', 'Entries', 'Assessment', 'Reason / note'], SCOPE3_CATEGORIES.map((name, i) => {
         const n = i + 1, r = saved[n] ?? {};
@@ -68,10 +68,10 @@ function screening() {
 }
 
 function recalculation(org) {
-  const out = h('div', {}, sub('Base-year recalculation check'), note('Checking...'));
+  const out = h('div', {}, note('Checking...'));
   const year = baseYearGet(org.id), thr = Number(coGet(org.id).thr) || 0;
   const per = S.periods.find((p) => +p.end_date.slice(0, 4) === year);
-  const show = (...kids) => out.replaceChildren(sub('Base-year recalculation check'), ...kids.filter(Boolean));
+  const show = (...kids) => out.replaceChildren(...kids.filter(Boolean));
   if (!year || !thr || !per) { show(note('Set a base year and a threshold above, and add a reporting period for that year.')); return out; }
   (async () => {
     const { data, error } = await sb.from('v_period_totals').select('*').eq('period_id', per.id).maybeSingle();
@@ -103,6 +103,7 @@ function recalculation(org) {
 }
 
 export function boundaryTools(org) {
-  return h('div', {}, helpers(org), ...(proPlus() ? [register(), screening(), recalculation(org)]
+  return h('div', {}, ...(proPlus() ? [part('bnd-register', 'Register of sites, vehicles and sources', register()),
+    part('bnd-scope3', 'Scope 3 screening (15 categories)', screening()), part('bnd-recalc', 'Base-year recalculation check', recalculation(org))]
     : [upgradeNote('Pro and Consultant / Enterprise add a register of sites and sources with a completeness check, Scope 3 screening of all 15 categories, and an automatic base-year recalculation check with a restatement log.')]));
 }

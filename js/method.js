@@ -1,7 +1,8 @@
 // ZSEnviro: Inventory boundary and base-year policy
 import { S, h } from './core.js';
 import { BOUNDARIES, baseYearGet, bndGet, coGet } from './regulations.js';
-import { boundaryTools } from './boundary-tools.js';
+import { boundaryHelpers, boundaryTools } from './boundary-tools.js';
+import { part } from './fold.js';
 import { render } from './render.js';
 import { ssave } from './settings.js';
 
@@ -12,6 +13,7 @@ export function viewMethod() {
   return h('div', { class: 'card' },
     h('h2', {}, 'Inventory boundary and base year'),
     h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:13px' }, 'Auditors, banks and buyers expect these to be stated. They are saved for the client and shown in the report.'),
+    part('bnd-details', 'Boundary and base-year details',
     h('div', { style: 'display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px' },
       h('div', {}, h('label', {}, 'Consolidation approach'),
         h('select', { onchange: (e) => save({ bnd: e.target.value }) }, BOUNDARIES.map(([v, t]) => h('option', { value: v, selected: bndGet(org.id) === v }, t)))),
@@ -23,5 +25,6 @@ export function viewMethod() {
       h('textarea', { rows: 3, onchange: (e) => save({ bndNote: e.target.value }) }, c.bndNote || '')),
     h('div', {}, h('label', {}, 'Recalculation policy (when the base year is restated)'),
       h('textarea', { rows: 3, placeholder: 'e.g. Base-year emissions are recalculated when acquisitions, disposals, method changes or errors change the total by more than the threshold.', onchange: (e) => save({ recalc: e.target.value }) }, c.recalc || '')),
+      boundaryHelpers(org)),
     boundaryTools(org));
 }

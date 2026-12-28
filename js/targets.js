@@ -5,6 +5,7 @@ import { render } from './render.js';
 import { targetTools } from './target-tools.js';
 import { sget, ssave } from './settings.js';
 import { period } from './util.js';
+import { part } from './fold.js';
 import { autoTarget, progressTable } from './target-auto.js';
 import { baseGuide, benchmarkPicker, howToRead, planTable } from './target-guide.js';
 
@@ -102,13 +103,16 @@ export function viewTargets() {
   tools = targetTools(cur);
   return h('div', { class: 'card' }, h('h2', {}, 'Intensity and reduction target'),
     h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:13px' }, `Inputs for ${cur.label} and the target are saved to the database. Intensity is shown for Scope 1 + 2 (location-based), Scope 3 and the total. Choose the target boundary below.`),
-    outputFields(cur, it, () => { jset(itKey(cur.id), it); later(); draw().catch((x) => say(x.message || String(x))); }),
+    part('tg-output', 'Output and sales (steps 1 and 2)',
+      outputFields(cur, it, () => { jset(itKey(cur.id), it); later(); draw().catch((x) => say(x.message || String(x))); })),
+    part('tg-target', '3. Your reduction target',
     baseGuide(cur, tg, () => { jset(tgKey(), tg); render(); }),
     auto,
     h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Target boundary'), scopeSel), h('div', {}, h('label', {}, 'Base year'), baseSel),
       fld(bound() === 'split' ? 'Scope 1 + 2 reduction target (%)' : 'Reduction target (%)', tg, tgKey(), 'pct', { type: 'number', step: 'any', min: '0', max: '100' }),
       bound() === 'split' ? fld('Scope 3 reduction target (%)', tg, tgKey(), 'pct3', { type: 'number', step: 'any', min: '0', max: '100' }) : null,
       fld('Target year', tg, tgKey(), 'year', { type: 'number', step: '1', min: '2000' })),
-    benchmarkPicker(tg, () => { jset(tgKey(), tg); render(); }, () => { jset(tgKey(), tg); draw().catch(() => {}); }),
-    out, howToRead(), tools);
+    benchmarkPicker(tg, () => { jset(tgKey(), tg); render(); }, () => { jset(tgKey(), tg); draw().catch(() => {}); })),
+    part('tg-results', 'Results and year-by-year progress', out, howToRead()),
+    part('tg-tools', 'Chart and action plan', tools));
 }

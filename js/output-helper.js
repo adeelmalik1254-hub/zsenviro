@@ -179,8 +179,7 @@ export function outputFields(cur, it, save) {
         h('div', {}, h('label', {}, u ? `How many (${u}) in the year?` : 'How many in the year?'), total)),
       ...(panel ? [panel] : []), ...fills, warnings,
       h('p', { style: 'margin:12px 0 4px' }, h('strong', {}, '2. Sales (optional)')),
-      h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Revenue in period (full amount)'), revenue, revNote)),
-      h('p', { style: 'margin:12px 0 4px' }, h('strong', {}, '3. Your reduction target')));
+      h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Revenue in period (full amount)'), revenue, revNote)));
   }
   // upload the client's own production, sales or delivery list and add up the year
   function filePanel(u, apply) {

@@ -35,3 +35,4 @@ New features: add a new file, import what you need from `core.js`/`data.js`, and
 | `target-guide.js` | Base-year directions, year-by-year limits and how to read results |
 | `target-auto.js` | Automatic target from the client's data and the all-periods progress table |
 | `output-sources.js` | Fills the yearly output from app data or an uploaded records file |
+| `fold.js` | Headings that open and close a section |
