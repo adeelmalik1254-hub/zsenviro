@@ -6,7 +6,7 @@ import { run } from './run.js';
 import { defaultMarket, isLocationFactor, isMarketFactor } from './scope2.js';
 import { download, period, toCsv } from './util.js';
 
-function parseCsv(text) {
+export function parseCsv(text) {
   const rows = []; let row = [], cell = '', q = false;
   text = text.replace(/^\ufeff/, '');
   for (let i = 0; i < text.length; i++) {

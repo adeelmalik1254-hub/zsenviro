@@ -1,6 +1,8 @@
 // ZSEnviro: guided input for intensity figures (output unit, output quantity, revenue)
 import { S, fmt, h } from './core.js';
-import { empGet } from './regulations.js';
+import { parseCsv } from './import.js';
+import { COUNT_ROWS, appValue, fileTotal, guessColumns } from './output-sources.js';
+import { download, toCsv } from './util.js';
 import { sget } from './settings.js';
 
 export const UNIT_GROUPS = [
@@ -60,16 +62,8 @@ export const sumMonths = (months) => {
 
 const hint = (text) => h('p', { class: 'muted', style: 'margin:4px 0 0;font-size:12px' }, text);
 
-// purchased electricity already entered for the current period, in the chosen unit; market-based twins are not counted again
-export function electricityUsed(activities, factors, unit) {
-  const per = { kWh: { kWh: 1, MWh: 1000 }, MWh: { kWh: 0.001, MWh: 1 } }[unit];
-  if (!per) return '';
-  const total = activities.reduce((sum, a) => {
-    const f = factors.find((x) => x.id === a.factor_id);
-    return f?.category === 'purchased_electricity' && f.scope2_method === 'location' ? sum + (+a.quantity || 0) * (per[a.unit] || 0) : sum;
-  }, 0);
-  return total > 0 ? +total.toFixed(6) : '';
-}
+// records files the client has opened in this visit, so a redraw keeps the column choices
+const opened = new Map();
 
 // it: this period's saved inputs; save(): stores them and refreshes the results
 export function outputFields(cur, it, save) {
@@ -92,6 +86,9 @@ export function outputFields(cur, it, save) {
     const opt = (v) => h('option', { value: v, selected: v === u && !custom }, v);
     const sel = h('select', { onchange: (e) => {
       custom = e.target.value === '__other';
+      // a figure worked out for the old unit means nothing for the new one
+      if (it.method === 'entries' || it.method === 'file') { delete it.method; delete it.file; it.output = ''; }
+      manual = false;
       it.unit = custom ? '' : e.target.value;
       save(); draw();
     } },
@@ -101,44 +98,42 @@ export function outputFields(cur, it, save) {
     h('option', { value: '__other', selected: custom || (!!u && !known.includes(u)) }, 'Other (type your own)'));
     const isOther = custom || (!!u && !known.includes(u));
 
+    const held = u ? appValue(S, cur, u) : null;
     const total = h('input', { type: 'number', step: 'any', min: '0', value: it.output ?? '', placeholder: 'Total for the year',
-      oninput: (e) => { it.output = e.target.value; if (!it.unit && proposed) it.unit = proposed; save(); warn(); },
+      oninput: (e) => { it.output = e.target.value; if (it.method === 'file') it.method = 'total'; if (!it.unit && proposed) it.unit = proposed; save(); warn(); },
       // clearing the box and leaving it goes back to the automatic figure
-      onchange: (e) => { if (e.target.value === '' && used !== '') { manual = false; it.method = 'entries'; draw(); } } });
+      onchange: (e) => { if (e.target.value === '' && held) { manual = false; it.method = 'entries'; draw(); } } });
 
-    // one-click values from data already entered elsewhere in the app
-    const use = (value, text) => h('button', { type: 'button', class: 'link', onclick: () => { it.output = String(value); if (u) it.unit = u; it.method = 'total'; delete it.months; delete it.inputs; save(); draw(); } }, text);
-    const cbam = sget(S.orgId, 'cbam', cur.id);
-    const made = (cbam.inst || []).flatMap((i) => i.products || []).reduce((n, p) => n + (+p.tonnes || 0), 0) || +cbam.tonnes || 0;
-    const used = cur.id === S.periodId ? electricityUsed(S.activities, S.factors, u) : '';
     const fills = [
-      used !== '' && it.method !== 'entries' ? h('button', { type: 'button', class: 'link', onclick: () => { it.method = 'entries'; delete it.months; delete it.inputs; draw(); } }, `Use ${fmt(used, 3)} ${u} from your electricity entries`) : null,
-      u === 'tonne' && made > 0 ? use(made, `Use ${fmt(made, 3)} tonnes from your CBAM inputs`) : null,
-      u === 'employee' && empGet(S.orgId) ? use(empGet(S.orgId), `Use ${fmt(empGet(S.orgId))} employees from your company details`) : null,
+      held && it.method !== 'entries' ? h('button', { type: 'button', class: 'link', onclick: () => { it.method = 'entries'; delete it.months; delete it.inputs; draw(); } }, `Use ${fmt(held.value, 3)} ${u} from ${held.from}`) : null,
     ].filter(Boolean);
 
     const months = monthsOf(cur.start_date, cur.end_date);
     const methods = methodsFor(u).filter((m) => m.id !== 'monthly' || months.length);
-    if (u === 'kWh' || u === 'MWh') methods.unshift({ id: 'entries', label: 'Automatic: from my electricity entries' });
-    // an empty box fills from the entries, unless the user has just chosen to type
-    if (!manual && (!it.method || it.method === 'total') && !hasOutput() && used !== '') it.method = 'entries';
-    // the automatic figure means nothing once the unit is no longer energy
-    if (it.method === 'entries' && !methods.some((m) => m.id === 'entries')) { delete it.method; it.output = ''; total.value = ''; save(); }
-    const method = methods.find((m) => m.id === it.method) || methods.find((m) => m.id === 'total');
-    total.readOnly = method.id !== 'total';
+    const additive = !!u && !NOT_ADDITIVE.includes(u);
+    if (additive) methods.unshift({ id: 'file', label: 'Automatic: from my records file' });
+    if (held) methods.unshift({ id: 'entries', label: 'Automatic: from data already in the app' });
+    // an empty box fills itself from the app's data, unless the user has just chosen to type
+    if (!manual && (!it.method || it.method === 'total') && !hasOutput() && held) it.method = 'entries';
+    if (it.method === 'entries' && !held) { delete it.method; it.output = ''; total.value = ''; save(); }
+    const method = methods.find((m) => m.id === it.method)
+      // the app holds no figure for this unit: offer the file straight away
+      || methods.find((m) => m.id === (!manual && additive && !hasOutput() ? 'file' : 'total'));
+    total.readOnly = !!method.run || method.id === 'monthly' || method.id === 'entries';
     const setOutput = (value) => { it.output = String(value); total.value = it.output; if (!it.unit && proposed) it.unit = proposed; save(); warn(); };
     const methodSel = h('select', { onchange: (e) => { it.method = e.target.value; manual = it.method === 'total'; delete it.inputs; if (it.method !== 'monthly') delete it.months; draw(); } },
       methods.map((m) => h('option', { value: m.id, selected: m.id === method.id }, m.label)));
     const number = (label, value, onInput) => h('div', {}, h('label', {}, label), h('input', { type: 'number', step: 'any', min: '0', value: value ?? '', oninput: (e) => onInput(e.target.value) }));
     let panel = null;
     if (method.id === 'entries') {
-      total.value = String(used);
-      if (String(it.output ?? '') !== String(used) || it.unit !== u) {
-        it.output = String(used); it.unit = u;
+      total.value = String(held.value);
+      if (String(it.output ?? '') !== String(held.value) || it.unit !== u) {
+        it.output = String(held.value); it.unit = u;
         queueMicrotask(save); // after the results area exists
       }
-      panel = hint(used === '' ? `No electricity entries in ${cur.label} yet. Add them above and this fills itself.`
-        : `${fmt(used, 3)} ${u} added up from your purchased electricity entries. It updates when you add or delete entries. This is energy you used: if you sell energy, type the amount delivered instead.`);
+      panel = hint(`${fmt(held.value, 3)} ${u} from ${held.from}. It updates when that data changes. If you make or deliver something else, change what you count above.`);
+    } else if (method.id === 'file') {
+      panel = filePanel(u, (value, info) => { it.output = String(value); total.value = it.output; it.unit = u; it.method = 'file'; it.file = info; save(); warn(); });
     } else if (method.id === 'monthly') {
       panel = h('div', {},
         h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px' },
@@ -186,6 +181,49 @@ export function outputFields(cur, it, save) {
       h('p', { style: 'margin:12px 0 4px' }, h('strong', {}, '2. Sales (optional)')),
       h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Revenue in period (full amount)'), revenue, revNote)),
       h('p', { style: 'margin:12px 0 4px' }, h('strong', {}, '3. Your reduction target')));
+  }
+  // upload the client's own production, sales or delivery list and add up the year
+  function filePanel(u, apply) {
+    const key = `${S.orgId}|${cur.id}|${u}`;
+    const box = h('div', {});
+    const show = () => {
+      const f = opened.get(key);
+      const picker = h('input', { type: 'file', accept: '.csv', onchange: async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const all = parseCsv(await file.text()).filter((r) => r.some((c) => c.trim()));
+        if (all.length < 2) { box.replaceChildren(picker, hint('That file has no rows under its headings. Save it as CSV (comma separated) and try again.')); return; }
+        const [head, ...rows] = all;
+        opened.set(key, { name: file.name, head, rows, cols: guessColumns(head, rows, u) });
+        show();
+      } });
+      if (!f) {
+        const sample = h('button', { type: 'button', class: 'link', onclick: () => download('records-sample.csv',
+          toCsv(u === 'tonne-km' ? [['Date', 'Tonnes', 'Distance km'], [cur.start_date, 12, 350]] : [['Date', `Quantity (${u})`], [cur.start_date, 100]]), 'text/csv') }, 'Download a sample file');
+        box.replaceChildren(...[
+          hint(`Upload your list for ${cur.label} (one row per order, trip, batch or month) with a date column. From Excel, use Save As, CSV. The file is read on your computer; only the total and file name are saved.`),
+          picker, sample,
+          it.method === 'file' && it.file ? hint(`The current figure came from ${it.file.name}: ${it.file.note}. Choose the file again to recalculate.`) : null,
+        ].filter(Boolean));
+        return;
+      }
+      const column = (label, k, extra) => h('div', {}, h('label', {}, label), h('select', { onchange: (e) => { f.cols[k] = e.target.value === COUNT_ROWS ? COUNT_ROWS : Number(e.target.value); show(); } },
+        extra.map(([v, t]) => h('option', { value: v, selected: f.cols[k] === v }, t)),
+        f.head.map((name, i) => h('option', { value: i, selected: f.cols[k] === i }, name || `Column ${i + 1}`))));
+      const ready = f.cols.qty === COUNT_ROWS || f.cols.qty >= 0;
+      const result = ready ? fileTotal(f.head, f.rows, f.cols, u, cur.start_date, cur.end_date) : null;
+      box.replaceChildren(...[hint(`File: ${f.name}. Check that the columns are right.`),
+        h('div', { class: 'row' },
+          column('Date column', 'date', [[-1, 'No date column']]),
+          column(`Quantity column (${u})`, 'qty', [[-1, 'Choose a column…'], [COUNT_ROWS, `Count rows (1 row = 1 ${u})`]]),
+          u === 'tonne-km' ? column('Multiply by (distance in km)', 'times', [[-1, 'Nothing']]) : null),
+        hint(!ready ? 'Choose the column that holds the quantity.' : result.value === '' ? `No usable rows: ${result.note}.` : `${fmt(result.value, 3)} ${u}. ${result.note}.`),
+        picker].filter(Boolean));
+      // the figure is replaced only when the file gives one
+      if (result && result.value !== '') apply(result.value, { name: f.name, note: result.note });
+    };
+    show();
+    return box;
   }
   draw();
   return root;
