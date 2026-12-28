@@ -1,6 +1,8 @@
 // ZSEnviro: fills the reduction target from the client's own data, and tracks every reporting period against it
 import { S, fmt, h, today } from './core.js';
 import { sget } from './settings.js';
+import { proPlus } from './plans.js';
+import { upgradeNote } from './planning-ui.js';
 import { benchmarkOf, checkBaseYears } from './target-guide.js';
 
 const s12 = (t) => (+t?.scope1_tco2e || 0) + (+t?.scope2_location_tco2e || 0), s3 = (t) => +t?.scope3_tco2e || 0;
@@ -21,6 +23,7 @@ export function proposeTarget(periods, totals, tg, now) {
 }
 
 export function autoTarget(tg, totals, save) {
+  if (!proPlus()) return upgradeNote('Pro and Consultant / Enterprise fill your target automatically from your data and track every period against it.');
   const p = proposeTarget(S.periods, totals, tg, today());
   if (!p) return h('p', { class: 'muted', style: small }, 'The target can be filled automatically once one full 12-month period with Scope 1 or 2 data has ended.');
   const keys = ['scope', 'base', 'pct', 'year', ...(p.scope === 'split' ? ['pct3'] : [])];
@@ -55,6 +58,7 @@ export function progressRows(periods, totals, tg, inputs, now) {
 }
 
 export function progressTable(tg, totals) {
+  if (!proPlus()) return ''; // the one upgrade note above covers both
   const rows = progressRows(S.periods, totals, tg, (pid) => sget(S.orgId, 'intensity', pid), today());
   const dash = (v, d) => (v == null ? '-' : fmt(v, d));
   const boundary = tg.scope === '123' ? 'Scope 1 + 2 + 3' : 'Scope 1 + 2';
