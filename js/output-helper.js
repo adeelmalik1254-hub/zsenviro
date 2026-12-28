@@ -80,6 +80,7 @@ export function outputFields(cur, it, save) {
   // shown before the user chooses; stored only once an output is entered
   const proposed = it.unit || hasOutput() ? '' : others[0]?.unit || suggested[0] || '';
   let custom = false;
+  let manual = false; // the user has just chosen to type the total
   // records saved with monthly figures before there was a method list
   if (!it.method && it.months) it.method = 'monthly';
   const unit = () => it.unit || (custom ? '' : proposed);
@@ -101,7 +102,9 @@ export function outputFields(cur, it, save) {
     const isOther = custom || (!!u && !known.includes(u));
 
     const total = h('input', { type: 'number', step: 'any', min: '0', value: it.output ?? '', placeholder: 'Total for the year',
-      oninput: (e) => { it.output = e.target.value; if (!it.unit && proposed) it.unit = proposed; save(); warn(); } });
+      oninput: (e) => { it.output = e.target.value; if (!it.unit && proposed) it.unit = proposed; save(); warn(); },
+      // clearing the box and leaving it goes back to the automatic figure
+      onchange: (e) => { if (e.target.value === '' && used !== '') { manual = false; it.method = 'entries'; draw(); } } });
 
     // one-click values from data already entered elsewhere in the app
     const use = (value, text) => h('button', { type: 'button', class: 'link', onclick: () => { it.output = String(value); if (u) it.unit = u; it.method = 'total'; delete it.months; delete it.inputs; save(); draw(); } }, text);
@@ -117,14 +120,14 @@ export function outputFields(cur, it, save) {
     const months = monthsOf(cur.start_date, cur.end_date);
     const methods = methodsFor(u).filter((m) => m.id !== 'monthly' || months.length);
     if (u === 'kWh' || u === 'MWh') methods.unshift({ id: 'entries', label: 'Automatic: from my electricity entries' });
-    // nothing typed yet: start on automatic when there is something to add up
-    if (!it.method && !hasOutput() && used !== '') it.method = 'entries';
+    // an empty box fills from the entries, unless the user has just chosen to type
+    if (!manual && (!it.method || it.method === 'total') && !hasOutput() && used !== '') it.method = 'entries';
     // the automatic figure means nothing once the unit is no longer energy
     if (it.method === 'entries' && !methods.some((m) => m.id === 'entries')) { delete it.method; it.output = ''; total.value = ''; save(); }
     const method = methods.find((m) => m.id === it.method) || methods.find((m) => m.id === 'total');
     total.readOnly = method.id !== 'total';
     const setOutput = (value) => { it.output = String(value); total.value = it.output; if (!it.unit && proposed) it.unit = proposed; save(); warn(); };
-    const methodSel = h('select', { onchange: (e) => { it.method = e.target.value; delete it.inputs; if (it.method !== 'monthly') delete it.months; draw(); } },
+    const methodSel = h('select', { onchange: (e) => { it.method = e.target.value; manual = it.method === 'total'; delete it.inputs; if (it.method !== 'monthly') delete it.months; draw(); } },
       methods.map((m) => h('option', { value: m.id, selected: m.id === method.id }, m.label)));
     const number = (label, value, onInput) => h('div', {}, h('label', {}, label), h('input', { type: 'number', step: 'any', min: '0', value: value ?? '', oninput: (e) => onInput(e.target.value) }));
     let panel = null;
