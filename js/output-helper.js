@@ -60,6 +60,17 @@ export const sumMonths = (months) => {
 
 const hint = (text) => h('p', { class: 'muted', style: 'margin:4px 0 0;font-size:12px' }, text);
 
+// purchased electricity already entered for the current period, in the chosen unit; market-based twins are not counted again
+export function electricityUsed(activities, factors, unit) {
+  const per = { kWh: { kWh: 1, MWh: 1000 }, MWh: { kWh: 0.001, MWh: 1 } }[unit];
+  if (!per) return '';
+  const total = activities.reduce((sum, a) => {
+    const f = factors.find((x) => x.id === a.factor_id);
+    return f?.category === 'purchased_electricity' && f.scope2_method === 'location' ? sum + (+a.quantity || 0) * (per[a.unit] || 0) : sum;
+  }, 0);
+  return total > 0 ? +total.toFixed(6) : '';
+}
+
 // it: this period's saved inputs; save(): stores them and refreshes the results
 export function outputFields(cur, it, save) {
   const sector = S.orgs.find((o) => o.id === S.orgId)?.industry;
@@ -96,21 +107,36 @@ export function outputFields(cur, it, save) {
     const use = (value, text) => h('button', { type: 'button', class: 'link', onclick: () => { it.output = String(value); if (u) it.unit = u; it.method = 'total'; delete it.months; delete it.inputs; save(); draw(); } }, text);
     const cbam = sget(S.orgId, 'cbam', cur.id);
     const made = (cbam.inst || []).flatMap((i) => i.products || []).reduce((n, p) => n + (+p.tonnes || 0), 0) || +cbam.tonnes || 0;
+    const used = cur.id === S.periodId ? electricityUsed(S.activities, S.factors, u) : '';
     const fills = [
+      used !== '' && it.method !== 'entries' ? h('button', { type: 'button', class: 'link', onclick: () => { it.method = 'entries'; delete it.months; delete it.inputs; draw(); } }, `Use ${fmt(used, 3)} ${u} from your electricity entries`) : null,
       u === 'tonne' && made > 0 ? use(made, `Use ${fmt(made, 3)} tonnes from your CBAM inputs`) : null,
       u === 'employee' && empGet(S.orgId) ? use(empGet(S.orgId), `Use ${fmt(empGet(S.orgId))} employees from your company details`) : null,
     ].filter(Boolean);
 
     const months = monthsOf(cur.start_date, cur.end_date);
     const methods = methodsFor(u).filter((m) => m.id !== 'monthly' || months.length);
-    const method = methods.find((m) => m.id === it.method) || methods[0];
+    if (u === 'kWh' || u === 'MWh') methods.unshift({ id: 'entries', label: 'Automatic: from my electricity entries' });
+    // nothing typed yet: start on automatic when there is something to add up
+    if (!it.method && !hasOutput() && used !== '') it.method = 'entries';
+    // the automatic figure means nothing once the unit is no longer energy
+    if (it.method === 'entries' && !methods.some((m) => m.id === 'entries')) { delete it.method; it.output = ''; total.value = ''; save(); }
+    const method = methods.find((m) => m.id === it.method) || methods.find((m) => m.id === 'total');
     total.readOnly = method.id !== 'total';
     const setOutput = (value) => { it.output = String(value); total.value = it.output; if (!it.unit && proposed) it.unit = proposed; save(); warn(); };
     const methodSel = h('select', { onchange: (e) => { it.method = e.target.value; delete it.inputs; if (it.method !== 'monthly') delete it.months; draw(); } },
       methods.map((m) => h('option', { value: m.id, selected: m.id === method.id }, m.label)));
     const number = (label, value, onInput) => h('div', {}, h('label', {}, label), h('input', { type: 'number', step: 'any', min: '0', value: value ?? '', oninput: (e) => onInput(e.target.value) }));
     let panel = null;
-    if (method.id === 'monthly') {
+    if (method.id === 'entries') {
+      total.value = String(used);
+      if (String(it.output ?? '') !== String(used) || it.unit !== u) {
+        it.output = String(used); it.unit = u;
+        queueMicrotask(save); // after the results area exists
+      }
+      panel = hint(used === '' ? `No electricity entries in ${cur.label} yet. Add them above and this fills itself.`
+        : `${fmt(used, 3)} ${u} added up from your purchased electricity entries. It updates when you add or delete entries. This is energy you used: if you sell energy, type the amount delivered instead.`);
+    } else if (method.id === 'monthly') {
       panel = h('div', {},
         h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px' },
           months.map((m) => number(new Date(`${m}-15`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }), it.months?.[m],
@@ -131,6 +157,7 @@ export function outputFields(cur, it, save) {
       if (diff) lines.push(`${diff.label} uses "${diff.unit}". Use the same unit every year, or the years cannot be compared.`);
       const filled = method.id === 'monthly' ? Object.values(it.months || {}).filter((v) => v !== '').length : 0;
       if (filled && filled < months.length) lines.push(`${filled} of ${months.length} months entered.`);
+      if (sector === 'logistics_freight' && (unit() === 'kWh' || unit() === 'MWh')) lines.push('For a transport business, tonne-km or shipments measure your work better than electricity used.');
       warnings.replaceChildren(...lines.map(hint));
     }
     warn();
