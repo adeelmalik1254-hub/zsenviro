@@ -5,6 +5,7 @@ import { render } from './render.js';
 import { targetTools } from './target-tools.js';
 import { sget, ssave } from './settings.js';
 import { period } from './util.js';
+import { autoTarget, progressTable } from './target-auto.js';
 import { baseGuide, benchmarkPicker, howToRead, planTable } from './target-guide.js';
 
 // ── Intensity metrics and reduction target (inputs saved per client in the database)
@@ -69,6 +70,10 @@ export function viewTargets() {
   // the chart and plan follow changes to the inputs above, once typing pauses
   const later = () => { clearTimeout(timer); timer = setTimeout(() => tools?.refresh?.(), 700); };
   const bound = () => (['12', '123', 'split'].includes(tg.scope) ? tg.scope : '12');
+  // every period's totals, read once; used by the automatic target and the all-periods table
+  const totals = sb.from('v_period_totals').select('*').in('period_id', S.periods.map((p) => p.id)).then((r) => r.data || []);
+  const auto = h('div', {});
+  const showAuto = async () => auto.replaceChildren(autoTarget(tg, await totals, () => { jset(tgKey(), tg); render(); }));
   const draw = async () => {
     const m = await targetModel(cur), a = m.a, lines = [];
     lines.push(h('p', {}, h('strong', {}, `Scope 1 + 2 (location-based): ${fmt(a.s12, 3)} tCO2e`), '  |  ',
@@ -82,7 +87,9 @@ export function viewTargets() {
         h('strong', {}, t.ahead ? 'On or ahead of' : 'Behind'), ` the straight-line path (about ${fmt(t.path, 3)} tCO2e expected for ${cur.label}).`));
     if (m.intensityChange) lines.push(h('p', { class: 'muted' }, m.intensityChange));
     for (const p of m.plan) lines.push(planTable(p, +cur.end_date.slice(0, 4), m.baseLabel, tg));
+    lines.push(progressTable(tg, await totals));
     out.replaceChildren(...lines);
+    await showAuto();
   };
   const fld = (label, store, key, k, props) => h('div', {}, h('label', {}, label),
     h('input', { ...props, value: store[k] ?? '', oninput: (e) => { store[k] = e.target.value; jset(key, store); later(); draw().catch((x) => say(x.message || String(x))); } }));
@@ -97,6 +104,7 @@ export function viewTargets() {
     h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:13px' }, `Inputs for ${cur.label} and the target are saved to the database. Intensity is shown for Scope 1 + 2 (location-based), Scope 3 and the total. Choose the target boundary below.`),
     outputFields(cur, it, () => { jset(itKey(cur.id), it); later(); draw().catch((x) => say(x.message || String(x))); }),
     baseGuide(cur, tg, () => { jset(tgKey(), tg); render(); }),
+    auto,
     h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Target boundary'), scopeSel), h('div', {}, h('label', {}, 'Base year'), baseSel),
       fld(bound() === 'split' ? 'Scope 1 + 2 reduction target (%)' : 'Reduction target (%)', tg, tgKey(), 'pct', { type: 'number', step: 'any', min: '0', max: '100' }),
       bound() === 'split' ? fld('Scope 3 reduction target (%)', tg, tgKey(), 'pct3', { type: 'number', step: 'any', min: '0', max: '100' }) : null,

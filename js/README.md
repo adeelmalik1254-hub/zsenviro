@@ -33,3 +33,4 @@ New features: add a new file, import what you need from `core.js`/`data.js`, and
 | `planning-card.js` | Puts the boundary and target sections in one card that can be minimised |
 | `output-helper.js` | Guided output unit, monthly totals and revenue inputs for intensity |
 | `target-guide.js` | Base-year directions, year-by-year limits and how to read results |
+| `target-auto.js` | Automatic target from the client's data and the all-periods progress table |

@@ -71,7 +71,7 @@ function recalculation(org) {
   const out = h('div', {}, sub('Base-year recalculation check'), note('Checking...'));
   const year = baseYearGet(org.id), thr = Number(coGet(org.id).thr) || 0;
   const per = S.periods.find((p) => +p.end_date.slice(0, 4) === year);
-  const show = (...kids) => out.replaceChildren(sub('Base-year recalculation check'), ...kids);
+  const show = (...kids) => out.replaceChildren(sub('Base-year recalculation check'), ...kids.filter(Boolean));
   if (!year || !thr || !per) { show(note('Set a base year and a threshold above, and add a reporting period for that year.')); return out; }
   (async () => {
     const { data, error } = await sb.from('v_period_totals').select('*').eq('period_id', per.id).maybeSingle();
