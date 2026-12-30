@@ -8,7 +8,7 @@
 | `run.js` | `run(fn)`: run an action, show errors, re-render |
 | `render.js` | `render()`: chooses which screen to show |
 | `data.js`, `actions.js`, `settings.js` | Loading data, changing data, per-client settings |
-| `auth.js`, `header.js`, `org.js` | Sign-in/registration, header, create organization |
+| `auth.js`, `header.js`, `org.js` | Sign-in, registration and password reset, header, create organization |
 | `plans.js` | Client plans and optional online billing (`BILLING` at the top) |
 | `requests.js`, `portfolio.js` | Access requests (admin), portfolio dashboard |
 | `inventory.js`, `energy.js`, `sectors.js` | Periods, entries, totals, energy conversions, sectors |

@@ -38,7 +38,7 @@ export function render() {
         h('button', { class: 'primary', style: 'width:100%' }, 'Connect'))));
     return;
   }
-  if (!S.session) { S.regulatory = false; app.append(viewAuth()); return; }
+  if (!S.session || S.authMode === 'reset') { S.regulatory = false; app.append(viewAuth()); return; }
   app.append(viewHeader(), msgBox() ?? '');
   if (isVerifierOnly()) { app.append(viewVerifier()); return; }
   if (S.plans || S.requests || S.portfolio || !S.orgId || S.addingClient) S.regulatory = false;

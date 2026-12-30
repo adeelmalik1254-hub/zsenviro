@@ -20,6 +20,11 @@ export const app = document.getElementById('app');
 
 export const configured = !SUPABASE_URL.startsWith('PASTE') && !SUPABASE_ANON_KEY.startsWith('PASTE');
 
+// read the address before Supabase clears it: was this page opened from a password reset or an expired email link?
+const fromLink = new URLSearchParams(location.hash.slice(1));
+export const openedForReset = fromLink.get('type') === 'recovery';
+export const linkError = fromLink.get('error_description');
+
 export const sb = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
 // tiny DOM helper: builds elements without innerHTML, so user text can never inject markup

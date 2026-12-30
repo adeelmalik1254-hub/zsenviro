@@ -6,22 +6,55 @@ import { run } from './run.js';
 import { isLocationFactor, marketChoices } from './scope2.js';
 
 // ── actions
+// where email links bring the person back to
+const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
+
+const friendly = (error) => {
+  const m = error.message || '';
+  if (/invalid login credentials/i.test(m)) return new Error('The email or password is not correct.');
+  if (/email not confirmed/i.test(m)) return new Error('Please confirm your email first, using the link we sent you.');
+  if (/database error saving new user|not approved/i.test(m)) return new Error('This email is not approved yet. Please request access first.');
+  if (/rate limit|too many|security purposes/i.test(m)) return new Error('Too many attempts. Please wait a few minutes and try again.');
+  if (/failed to fetch|network/i.test(m)) return new Error('Could not reach the server. Check your internet connection.');
+  return error;
+};
+
 export const signIn = (email, password) => run(async () => {
+  S.unconfirmed = null;
   const { data, error } = await sb.auth.signInWithPassword({ email, password });
-  if (error) throw error;
+  if (error) { if (/email not confirmed/i.test(error.message)) S.unconfirmed = email; throw friendly(error); }
   S.session = data.session; await loadOrgs();
 });
 
 export const signUp = (email, password) => run(async () => {
-  const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname.replace(/index\.html$/, '') } });
-  if (error) throw /database error saving new user/i.test(error.message) ? new Error('This email is not approved yet. Please register first.') : error;
+  const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: appUrl() } });
+  if (error) throw friendly(error);
   if (data.session) { S.session = data.session; await loadOrgs(); }
   else { S.authMode = 'signin'; say('Check your email for a confirmation link, then sign in. If you already have an account, just sign in.', 'ok'); }
 });
 
+export const resendConfirmation = (email) => run(async () => {
+  const { error } = await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: appUrl() } });
+  if (error) throw friendly(error);
+  S.unconfirmed = null; say('Confirmation email sent. Check your inbox and spam folder.', 'ok');
+});
+
+export const sendReset = (email) => run(async () => {
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: appUrl() });
+  if (error) throw friendly(error);
+  // the same answer whether or not the account exists, so nobody can test which emails are registered
+  S.authMode = 'signin'; say('If an account exists for that email, a reset link is on its way. Check your spam folder too.', 'ok');
+});
+
+export const setNewPassword = (password) => run(async () => {
+  const { error } = await sb.auth.updateUser({ password });
+  if (error) throw friendly(error);
+  S.authMode = 'signin'; await loadOrgs(); say('Your password has been changed.', 'ok');
+});
+
 export const signOut = () => run(async () => {
   await sb.auth.signOut();
-  Object.assign(S, { session: null, orgs: [], orgId: null, periods: [], periodId: null, factors: [], activities: [], totals: null, requests: null });
+  Object.assign(S, { authMode: 'signin', session: null, orgs: [], orgId: null, periods: [], periodId: null, factors: [], activities: [], totals: null, requests: null });
 });
 
 export const removeClient = () => run(async () => {

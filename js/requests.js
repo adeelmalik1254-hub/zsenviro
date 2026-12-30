@@ -58,7 +58,7 @@ const deleteRequest = (email) => run(async () => {
   say(`Requests from ${email} deleted.`, 'ok');
 });
 
-const approvalText = (r) => `${r.name ? `Hello ${r.name},` : 'Hello,'}\n\nYour access to ZSEnviro is approved.\n\n1. Open ${location.origin + location.pathname}\n2. Click "Approved? Create your password"\n3. Enter this email address and choose a password.\n\nIf you are asked to confirm your email, click the link we send you, then sign in.\n\nRegards,\nZSEnviro`;
+const approvalText = (r) => `${r.name ? `Hello ${r.name},` : 'Hello,'}\n\nYour access to ZSEnviro is approved.\n\n1. Open ${location.origin + location.pathname}\n2. Click "Create password"\n3. Enter this email address and choose a password.\n\nIf you are asked to confirm your email, click the link we send you, then sign in.\n\nRegards,\nZSEnviro`;
 
 const gmailLink = (r) => {
   const me = S.session?.user?.email || '';
