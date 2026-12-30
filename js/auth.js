@@ -12,9 +12,11 @@ const go = (mode) => { S.authMode = mode; S.unconfirmed = null; say(null); rende
 const link = (text, mode) => h('button', { type: 'button', class: 'link', onclick: () => go(mode) }, text);
 
 let count = 0;
+const star = () => h('span', { class: 'req', 'aria-hidden': 'true' }, ' *');
+const requiredNote = () => h('p', { class: 'req-note' }, h('span', { class: 'req' }, '*'), ' Required information');
 const wrap = (label, control, ...extra) => {
   control.id = `auth-${++count}`;
-  return h('div', { class: 'field' }, h('label', { for: control.id }, label), control, ...extra);
+  return h('div', { class: 'field' }, h('label', { for: control.id }, label, control.required ? star() : null), control, ...extra);
 };
 const input = (key, label, props) => {
   const i = h('input', { ...props, name: key });
@@ -34,7 +36,7 @@ function password(label, autocomplete, extra = {}) {
   const caps = h('div', { class: 'hint warn', hidden: true }, 'Caps Lock is on.');
   const onKey = (e) => { if (e.getModifierState) caps.hidden = !e.getModifierState('CapsLock'); };
   i.addEventListener('keydown', onKey); i.addEventListener('keyup', onKey);
-  return [i, h('div', { class: 'field' }, h('label', { for: i.id }, label), h('div', { class: 'pass' }, i, show), caps)];
+  return [i, h('div', { class: 'field' }, h('label', { for: i.id }, label, i.required ? star() : null), h('div', { class: 'pass' }, i, show), caps)];
 }
 
 const strength = (v) => {
@@ -66,7 +68,7 @@ function form(label, action, ...kids) {
     if (button.disabled) return;
     button.disabled = true; button.textContent = 'Please wait…';
     action();
-  } }, ...kids, button);
+  } }, requiredNote(), ...kids, button);
 }
 
 const emailField = (label = 'Email') => input('email', label, { type: 'email', autocomplete: 'email', required: true, maxlength: 200 });
@@ -125,7 +127,7 @@ function interestScreen() {
       message: ((sector.value ? `[Sector: ${SECTOR(sector.value)[1]}] ` : '') + note.value.trim()).trim().slice(0, 1000) || null }),
       h('div', { class: 'two' }, a, b, c, d, e, wrap('Sector', sector)),
       wrap('What do you need? (optional)', note),
-      h('label', { class: 'agree' }, agree, h('span', {}, 'I agree to be contacted using these details.'))),
+      h('label', { class: 'agree' }, agree, h('span', {}, 'I agree to be contacted using these details.', star()))),
   ];
 }
 
@@ -160,6 +162,16 @@ function resetScreen() {
   ];
 }
 
+// direct contact for clients, shown under every screen
+const contact = () => h('div', { class: 'contact' },
+  h('p', {}, 'Need help? Contact us'),
+  h('div', { class: 'contact-buttons' },
+    h('a', { class: 'btn', href: 'mailto:adeelmalik1254@gmail.com?subject=ZSEnviro%20enquiry' }, 'Email us'),
+    h('a', { class: 'btn', href: 'tel:+923029176494' }, 'Call us')),
+  h('p', { class: 'contact-detail' }, 'adeelmalik1254@gmail.com · +92 302 9176494'));
+
+const logo = () => h('img', { class: 'logo', src: 'logo.png', alt: '', width: 48, height: 48 });
+
 const SCREENS = { signin: signInScreen, signup: createScreen, interest: interestScreen, registered: registeredScreen, forgot: forgotScreen, reset: resetScreen };
 const TABS = [['signin', 'Sign in'], ['signup', 'Create password'], ['interest', 'Request access']];
 
@@ -172,8 +184,8 @@ export function viewAuth() {
     : null;
   return h('div', { class: 'auth' },
     h('section', { class: 'auth-intro' },
-      h('h1', {}, 'ZSEnviro'),
-      h('p', { class: 'lead' }, 'GHG inventories for SMEs. Measure Scope 1, 2 and 3 emissions and keep the records your buyers and verifiers ask for.'),
+      h('div', { class: 'brand' }, logo(), h('h1', {}, 'ZSEnviro')),
+      h('p', { class: 'lead' }, 'Greenhouse-gas inventory tool for small and medium businesses. Measure Scope 1, 2 and 3 emissions and keep the records your buyers and verifiers ask for.'),
       h('ul', {},
         h('li', {}, 'Emission entries with supporting evidence files'),
         h('li', {}, 'ISO 14001 environmental records'),
@@ -185,5 +197,5 @@ export function viewAuth() {
         h('li', {}, 'Send an access request'),
         h('li', {}, 'We approve your email'),
         h('li', {}, 'Create your password and sign in'))),
-    h('section', { class: 'auth-panel card' }, h('div', { class: 'auth-brand' }, 'ZSEnviro'), tabs, ...SCREENS[mode]()));
+    h('section', { class: 'auth-panel card' }, h('div', { class: 'auth-brand brand' }, logo(), 'ZSEnviro'), tabs, ...SCREENS[mode](), contact()));
 }
