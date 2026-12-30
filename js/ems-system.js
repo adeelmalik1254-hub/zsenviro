@@ -209,7 +209,7 @@ export function viewEmsSystem() {
       rows.length ? table([...heads, ''], rows.map((x) => h('tr', {}, cells(x),
         h('td', {}, canWrite ? [editButton('Update', () => pick(x.id)), delButton(table_, x.id, name)] : null)))) : h('p', { class: 'muted' }, 'Nothing recorded yet.'),
       canWrite ? h('details', { open: !!row.id }, h('summary', {}, (row.id ? 'Update ' : 'Add ') + name),
-        form(fields.map(([k, t, type, options]) => [k, t, type, row[k] ?? options?.[0][0], options]), 'Save', async (v) => {
+        form(fields.map(([k, t, type, options]) => [k, required.includes(k) ? `${t} *` : t, type, row[k] ?? options?.[0][0], options]), 'Save', async (v) => {
           if (v.result === 'compliant' && !v.evidence) throw new Error('Say what evidence you checked.');
           if (v.status === 'completed' && table_ === 'ems_improvements' && !(v.completed_on && v.result)) throw new Error('Enter the completion date and the result.');
           if (required.some((k) => !v[k])) throw new Error('Fill in: ' + fields.filter((f) => required.includes(f[0])).map((f) => f[1]).join(', '));

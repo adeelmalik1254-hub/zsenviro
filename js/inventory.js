@@ -115,7 +115,7 @@ export function viewEntryForm() {
   const marketBox = h('div', { style: 'margin-bottom:10px' }, h('label', {}, 'Market-based record (supplier contract or certificate)'), marketSel, marketNote, supplierBox);
   const count = h('p', { class: 'muted', role: 'status', style: 'margin:0 0 4px;font-size:12px' });
   const info = h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:12px' });
-  const qtyLabel = h('label', {});
+  const qtyLabel = h('label', { class: 'must' });
   const addBtn = h('button', { class: 'primary' }, 'Add');
 
   function showFactor() {
@@ -182,7 +182,7 @@ export function viewEntryForm() {
         h('div', { class: 'grow' }, h('label', {}, 'Scope'), scopeSel),
         h('div', { class: 'grow' }, h('label', {}, 'Category'), catSel),
         h('div', { class: 'grow' }, h('label', {}, 'Search'), searchBox)),
-      h('div', { style: 'margin-bottom:10px' }, h('label', {}, 'Activity / emission factor'), facSel),
+      h('div', { style: 'margin-bottom:10px' }, h('label', { class: 'must' }, 'Activity / emission factor'), facSel),
       count, info, marketBox,
       h('div', { class: 'row' },
         h('div', { class: 'grow' }, qtyLabel, qty),
