@@ -33,9 +33,10 @@ const total = (l) => (+l.qty || 0) * (+l.factor || 0) * (l.share === '' ? 1 : Ma
 
 // database factors, loaded once; the person picks an input and only types the quantity
 let factors;
-const nice = (t) => t.replace(/^sold_use_/, '').replace(/^spend_\d+_/, '').replace(/^eol_/, 'end of life: ').replace(/_/g, ' ');
+const nice = (t) => t.replace(/^material_(.*)_(primary|reused|recycled_closed_loop)$/, '$1, $2').replace(/^sold_use_/, '').replace(/^spend_\d+_/, '').replace(/^eol_/, 'end of life: ').replace(/_/g, ' ');
 const GROUPS = [
-  ['Raw materials and extraction (US averages, quantity = 2022 US dollars spent)', 'Raw materials'],
+  ['Raw materials by weight (UK DESNZ, cradle-to-gate)', 'Raw materials'],
+  ['Raw materials by spend (US averages, quantity = 2022 US dollars)', 'Raw materials spend'],
   ['Manufacturing: fuel and energy', 'Manufacturing'],
   ['Transport', 'Transport'],
   ['Use: electricity, fuel and refrigerant leaks', 'Use'],
@@ -44,7 +45,8 @@ const GROUPS = [
 // which stages a factor is offered for; country limits own-site energy only, since a product may be used anywhere
 function stagesFor(x, country) {
   const t = x.activity_type;
-  if (x.category === 'purchased_goods_and_services' && /^spend_(11|21|3[123])/.test(t)) return ['Raw materials'];
+  if (x.category === 'purchased_goods_and_services' && /^spend_(11|21|3[123])/.test(t)) return ['Raw materials spend'];
+  if (t.startsWith('material_')) return ['Raw materials'];
   if (t.startsWith('sold_use_')) return ['Use'];
   if (t.startsWith('refrigerant_')) return ['Use'];
   if (t.startsWith('freight')) return ['Transport'];
@@ -60,6 +62,8 @@ function picker(p, save) {
   factors.then((all) => {
     const country = S.orgs.find((o) => o.id === S.orgId)?.country_code;
     const use = all.filter((x) => !x.retired)
+      // material factors are published per tonne; materials lists are usually in kg
+      .map((x) => (x.activity_type.startsWith('material_') && x.unit === 'tonne' ? { ...x, unit: 'kg', kg_co2e_per_unit: +(x.kg_co2e_per_unit / 1000).toFixed(8) } : x))
       .flatMap((x) => stagesFor(x, country).map((stage) => ({ ...x, stage })))
       .sort((a, b) => nice(a.activity_type).localeCompare(nice(b.activity_type)));
     const show = () => {
@@ -75,8 +79,8 @@ function picker(p, save) {
     search.oninput = show;
     el.onchange = () => {
       const x = use[el.value]; if (!x) return;
-      p.lines.push({ stage: x.stage, item: `${nice(x.activity_type)} (${x.unit})`, factor: x.kg_co2e_per_unit, source: x.source, share: '',
-        quality: x.activity_type.startsWith('spend_') ? 'Estimate' : 'Not stated' });
+      p.lines.push({ stage: x.stage.replace(' spend', ''), item: `${nice(x.activity_type)} (${x.unit})`, factor: x.kg_co2e_per_unit, source: x.source, share: '',
+        quality: /^(spend|material)_/.test(x.activity_type) ? 'Estimate' : 'Not stated' });
       save();
     };
   });
