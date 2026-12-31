@@ -33,25 +33,54 @@ const total = (l) => (+l.qty || 0) * (+l.factor || 0) * (l.share === '' ? 1 : Ma
 
 // database factors, loaded once; the person picks an input and only types the quantity
 let factors;
-const stageOf = (t) => (/^freight/.test(t) ? 'Transport' : /^(eol|waste)/.test(t) ? 'End of life' : 'Manufacturing');
-const nice = (t) => t.replace(/^eol_/, 'end of life: ').replace(/_/g, ' ');
+const nice = (t) => t.replace(/^sold_use_/, '').replace(/^spend_\d+_/, '').replace(/^eol_/, 'end of life: ').replace(/_/g, ' ');
+const GROUPS = [
+  ['Raw materials and extraction (US averages, quantity = 2022 US dollars spent)', 'Raw materials'],
+  ['Manufacturing: fuel and energy', 'Manufacturing'],
+  ['Transport', 'Transport'],
+  ['Use: electricity, fuel and refrigerant leaks', 'Use'],
+  ['End of life and waste', 'End of life'],
+];
+// which stages a factor is offered for; country limits own-site energy only, since a product may be used anywhere
+function stagesFor(x, country) {
+  const t = x.activity_type;
+  if (x.category === 'purchased_goods_and_services' && /^spend_(11|21|3[123])/.test(t)) return ['Raw materials'];
+  if (t.startsWith('sold_use_')) return ['Use'];
+  if (t.startsWith('refrigerant_')) return ['Use'];
+  if (t.startsWith('freight')) return ['Transport'];
+  if (/^(eol|waste)/.test(t)) return ['End of life'];
+  if (/^(grid_elec|diesel|natural_gas)/.test(t) && (!x.country_code || x.country_code === country)) return ['Manufacturing'];
+  return [];
+}
 
 function picker(p, save) {
   const el = h('select', {}, h('option', { value: '' }, 'Loading factors...'));
-  factors ||= allFactors('activity_type,unit,country_code,kg_co2e_per_unit,source,valid_year,retired').then(({ data, error }) => { if (error) factors = null; return data || []; });
+  const search = h('input', { placeholder: 'Search, e.g. cotton, aluminum, electricity pakistan' });
+  factors ||= allFactors('activity_type,category,unit,country_code,kg_co2e_per_unit,source,valid_year,retired').then(({ data, error }) => { if (error) factors = null; return data || []; });
   factors.then((all) => {
     const country = S.orgs.find((o) => o.id === S.orgId)?.country_code;
-    const use = all.filter((x) => !x.retired && /^(grid_elec|diesel|natural_gas|freight|waste|eol)/.test(x.activity_type) && (!x.country_code || x.country_code === country))
-      .sort((a, b) => a.activity_type.localeCompare(b.activity_type));
-    el.replaceChildren(h('option', { value: '' }, 'Choose an input to add its factor automatically'),
-      ...use.map((x, i) => h('option', { value: i }, `${nice(x.activity_type)} (per ${x.unit}, ${x.valid_year || 'year not set'})`)));
+    const use = all.filter((x) => !x.retired)
+      .flatMap((x) => stagesFor(x, country).map((stage) => ({ ...x, stage })))
+      .sort((a, b) => nice(a.activity_type).localeCompare(nice(b.activity_type)));
+    const show = () => {
+      const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const hit = (x) => { const t = `${nice(x.activity_type)} ${x.unit}`.toLowerCase(); return words.every((w) => t.includes(w)); };
+      el.replaceChildren(h('option', { value: '' }, 'Choose an input to add its factor automatically'),
+        ...GROUPS.map(([label, stage]) => {
+          const items = use.map((x, i) => [x, i]).filter(([x]) => x.stage === stage && hit(x));
+          return items.length ? h('optgroup', { label }, items.map(([x, i]) => h('option', { value: i }, `${nice(x.activity_type)} (per ${x.unit}, ${x.valid_year || 'year not set'})`))) : null;
+        }).filter(Boolean));
+    };
+    show();
+    search.oninput = show;
     el.onchange = () => {
       const x = use[el.value]; if (!x) return;
-      p.lines.push({ stage: stageOf(x.activity_type), item: `${nice(x.activity_type)} (${x.unit})`, factor: x.kg_co2e_per_unit, source: x.source, share: '' });
+      p.lines.push({ stage: x.stage, item: `${nice(x.activity_type)} (${x.unit})`, factor: x.kg_co2e_per_unit, source: x.source, share: '',
+        quality: x.activity_type.startsWith('spend_') ? 'Estimate' : 'Not stated' });
       save();
     };
   });
-  return h('div', { class: 'row' }, h('div', { class: 'grow' }, h('label', {}, 'Quick add'), el));
+  return h('div', { class: 'row' }, h('div', { class: 'grow' }, h('label', {}, 'Quick add'), search, el));
 }
 
 // ── automation. Templates only name the usual inputs: quantities and factors always come from the client's own data.
