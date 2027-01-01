@@ -125,7 +125,7 @@ export function viewRegulatoryPage() {
       ['sup-questions', 'Answers to buyer due-diligence questions', viewQuestionnaire(), 'Supplier due-diligence questionnaire'],
       ['sup-packs', 'Files to send to buyers', viewBuyerPack(), 'Buyer data packs']]),
     section('reg-disclose', 'Disclosure reports', 'Data and wording for your reports', [
-      ['dis-vsme', 'Basic Module data', viewVsme(), 'VSME report data'],
+      ['dis-vsme', 'Filled from your data, B1 to B11', viewVsme(), 'EU Voluntary Standard report'],
       ['dis-climate', 'IFRS S2 and SECP narrative', viewClimate(), 'Climate-related disclosure narrative']]),
     cbam ? section('reg-cbam', 'EU carbon border charge (CBAM)', 'For exporters to the EU and EU importers', [
       ['cbam-role', 'Exporter, importer or both', viewCbamRole(), 'CBAM role'],
