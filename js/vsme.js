@@ -102,7 +102,7 @@ export function viewVsme() {
 <h1>Sustainability report: ${esc(org.name)}</h1>${t.info.slice(1).map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join('')}
 ${open.length ? `<p class="draft"><b>Draft.</b> Still incomplete or to be checked: ${open.join(', ')}.</p>` : ''}
 ${groups.map(([code, title]) => `<h2>${esc(code)} ${esc(title)}</h2><table>${t.rowsOut.filter((x) => x[0] === code).map((x) => `<tr><td>${esc(x[2])}</td><td>${x[3] === '' ? '<i>Not provided</i>' : esc(x[3])}</td></tr>`).join('')}</table>`).join('')}
-<h2>Method</h2><p>Emissions follow the GHG Protocol and come from the ZSEnviro inventory. Energy is converted to MWh from the activity entries (fuels use US EPA higher heating values).${t.x.e.unconverted && saved.energy == null ? ` ${t.x.e.unconverted} energy entries are not included in the energy total.` : ''} Prepared ${esc(today())}. The company is responsible for checking and approving this report.</p>`;
+<h2>Method</h2><p>Emissions follow the GHG Protocol and come from the ZSEnviro inventory. Energy is converted to MWh from the activity entries (fuels use US EPA default higher heating values, 40 CFR 98 Table C-1; wood on a dry basis).${t.x.e.unconverted && saved.energy == null ? ` ${t.x.e.unconverted} energy entries are not included in the energy total.` : ''} Prepared ${esc(today())}. The company is responsible for checking and approving this report.</p>`;
     download(file('report') + '.html', html, 'text/html');
   };
 
