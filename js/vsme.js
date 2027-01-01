@@ -9,6 +9,7 @@ import { coGet, empGet, regLevels } from './regulations.js';
 import { SECTOR } from './sectors.js';
 import { sget, ssave } from './settings.js';
 import { canManage, download, esc, factorOf, isMarket, toCsv } from './util.js';
+import { sustainabilityVisuals, visualCss } from './vsme-visuals.js';
 import { CONFIRM, POLLUTANTS, SECTIONS, emissions, evaluate, mediumOf, pollutionRows, pollutionWarnings, usualMedium, readAnswers, waste } from './vsme-data.js';
 
 const STANDARD = 'EU Voluntary Standard, Commission Delegated Regulation (EU) 2026/1560, Basic Module';
@@ -24,6 +25,7 @@ export function viewVsme() {
   const data = sget(orgId, 'questionnaire', null); data.vs = data.vs || {};
   const saved = (data.vs[p.id] = data.vs[p.id] || {});
   const context = () => ({ c: emissions(S.activities, isMarket), e: energySummary(S.activities, isMarket), w: waste(S.activities, factorOf), hasData: S.activities.length > 0,
+    scopes: [1, 2, 3].filter((scope) => S.activities.some((a) => a.scope === scope && !isMarket(a))),
     emp: empGet(orgId), country: COUNTRIES.find(([c]) => c === org.country_code)?.[1] || org.country_code || '', name: org.name || '', sector: org.industry, sites,
     results: sget(orgId, 'limits', p.id).list || [], pollrows: saved.pollrows || [], ans: data.ans || {}, target: Object.keys(sget(orgId, 'reduction_target', null)).length > 0 });
   const store = (f, value) => {
@@ -33,7 +35,7 @@ export function viewVsme() {
   };
 
   // ── screen: inputs are built once and updated in place, so typing is never interrupted
-  const tiles = h('div', { class: 'tiles' }), progress = h('div', { style: 'margin:0 0 8px' }), boxes = {}, rows = {};
+  const analytics = h('div', {}), progress = h('div', { style: 'margin:0 0 8px' }), boxes = {}, rows = {};
   let prev = null, sites = '';
   const input = (f) => {
     const off = !edit || f.locked;
@@ -66,7 +68,6 @@ export function viewVsme() {
       }
       for (const id of Object.keys(rows)) if (box.body.contains(rows[id].wrap) && !shown.has(id)) rows[id].wrap.hidden = true;
     }
-    const change = (now, before) => (before ? ` (${now >= before ? '+' : ''}${fmt(((now - before) / before) * 100, 1)}% on ${prev.label})` : '');
     const b4 = boxes.B4.body;
     if (!b4.contains(polBox)) { b4.append(polBox, polWarn, polNote); drawPol(); }
     polBox.hidden = polNote.hidden = polWarn.hidden = r.val('pollution') !== 'Yes';
@@ -74,13 +75,7 @@ export function viewVsme() {
     const lab = pollutionRows(x.results, r.val('wwm3'), []);
     polNote.className = 'hint';
     polNote.textContent = lab.length ? `From lab results: ${lab.map((l) => `${l.p} ${l.kg} kg`).join(', ')}.` : 'Lab results are taken from "Environmental limits and test results" once you enter the wastewater volume.';
-    const tile = (k, v, u) => h('div', { class: 'tile' }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v), h('div', { class: 'u' }, u));
-    const energy = r.val('energy');
-    tiles.replaceChildren(
-      tile('Energy', energy === '' ? '-' : fmt(+energy, 1), 'MWh' + (prev && energy !== '' ? change(+energy, prev.energy) : '')),
-      tile('Scope 1', fmt(x.c.s1, 2), 'tCO2e' + (prev ? change(x.c.s1, prev.s1) : '')),
-      tile('Scope 2 (location)', fmt(x.c.s2l, 2), 'tCO2e' + (prev ? change(x.c.s2l, prev.s2l) : '')),
-      tile('Report ready', `${r.ready} of 11`, r.micro ? 'Micro company: B3, B6, B7 voluntary' : 'disclosures'));
+    analytics.innerHTML = sustainabilityVisuals(x, r, prev);
     progress.replaceChildren(h('progress', { max: 11, value: r.ready, style: 'width:100%;accent-color:var(--brand)', 'aria-label': 'Disclosures ready' }));
     extras.replaceChildren(...extraRows(x, r).map(([k, v]) => h('tr', {}, h('td', {}, k), h('td', { class: 'n' }, v))));
     return { x, r };
@@ -157,16 +152,19 @@ export function viewVsme() {
     const t = table(), open = t.r.sections.filter((s) => s.status === 'Missing' || s.status === 'Check').map((s) => s.code);
     const groups = [...t.r.sections.map((s) => [s.code, s.title]), ['Optional', 'Additional information']];
     const html = `<!doctype html><meta charset="utf-8"><title>${esc(org.name)} sustainability report ${esc(p.label)}</title>
-<style>body{font:14px/1.5 system-ui,sans-serif;max-width:800px;margin:32px auto;padding:0 16px;color:#1c2a24}h1,h2{color:#1f7a55}h2{font-size:16px;margin-top:28px;break-after:avoid}table{width:100%;border-collapse:collapse}td{border-bottom:1px solid #dfe4de;padding:6px;vertical-align:top}td:first-child{width:55%}tr{break-inside:avoid}.draft{border:1px solid #b7791f;padding:10px}</style>
-<h1>Sustainability report: ${esc(org.name)}</h1>${t.info.slice(1).map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join('')}
+<style>body{font:14px/1.5 system-ui,sans-serif;max-width:1050px;margin:32px auto;padding:0 20px;color:#1c2a24;background:#f5f8f6}h1,h2{color:#1f7a55}h2{font-size:16px;margin-top:28px;break-after:avoid}table{width:100%;border-collapse:collapse}td{border-bottom:1px solid #dfe4de;padding:6px;vertical-align:top}td:first-child{width:55%}tr{break-inside:avoid}.draft{border:1px solid #b7791f;padding:10px;background:#fff5df}h1{font-size:30px}h2{border-bottom:2px solid #1f7a55;padding-bottom:5px}table{background:white}td:last-child{overflow-wrap:anywhere}.report-meta{color:#52665c}.report-actions{margin:12px 0}@media print{body{margin:0;max-width:none;background:white}.report-actions{display:none}h2{break-after:avoid}}${visualCss}</style>
+<div class="report-meta">ZSEnviro · Voluntary sustainability reporting</div><h1>Sustainability report: ${esc(org.name)}</h1>${t.info.slice(1).map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join('')}
 ${open.length ? `<p class="draft"><b>Draft.</b> Still incomplete or to be checked: ${open.join(', ')}.</p>` : ''}
-${groups.map(([code, title]) => `<h2>${esc(code)} ${esc(title)}</h2><table>${t.rowsOut.filter((x) => x[0] === code).map((x) => `<tr><td>${esc(x[2])}</td><td>${x[3] === '' ? '<i>Not provided</i>' : esc(x[3])}</td></tr>`).join('')}</table>`).join('')}
+<div class="report-actions"><button type="button" onclick="window.print()">Print / Save as PDF</button></div>
+<h2>Executive overview</h2>${sustainabilityVisuals(t.x, t.r, prev)}
+<h2>Disclosures</h2>
+${groups.map(([code, title]) => `<h2>${esc(code)} ${esc(title)}</h2><table><thead><tr><th>Datapoint</th><th>Value</th><th>Status</th></tr></thead><tbody>${t.rowsOut.filter((x) => x[0] === code).map((x) => `<tr><td>${esc(x[2])}</td><td>${x[3] === '' ? '<i>Not provided</i>' : esc(x[3])}</td><td>${esc(x[4])}</td></tr>`).join('')}</tbody></table>`).join('')}
 <h2>Method</h2><p>Emissions follow the GHG Protocol and come from the ZSEnviro inventory. Energy is converted to MWh from the activity entries (fuels use US EPA default higher heating values, 40 CFR 98 Table C-1; wood on a dry basis).${t.x.e.unconverted && saved.energy == null ? ` ${t.x.e.unconverted} energy entries are not included in the energy total.` : ''} Prepared ${esc(today())}. The company is responsible for checking and approving this report.</p>`;
     download(file('report') + '.html', html, 'text/html');
   };
 
   // copy typed descriptions and choices (not figures) from the latest earlier period that has answers
-  const earlier = S.periods.filter((x) => x.id !== p.id && x.start_date < p.start_date);
+  const earlier = S.periods.filter((x) => x.id !== p.id && x.end_date < p.start_date).sort((a, b) => b.end_date.localeCompare(a.end_date));
   const source = earlier.find((x) => Object.keys(data.vs[x.id] || {}).length);
   const copy = () => {
     const keep = ['option', 'basis', 'subs', 'legal', 'nace', 'country', 'sites', 'certs', 'practices', 'pollution', 'pollutants', 'bio', 'bioarea', 'waterproc', 'circular'];
@@ -182,17 +180,26 @@ ${groups.map(([code, title]) => `<h2>${esc(code)} ${esc(title)}</h2><table>${t.r
     if (!list?.length) return;
     sites = list.map((f) => `${f.name} (${f.country_code})`).join('; '); refresh();
   });
-  if (earlier.length) allActivities(earlier[0].id).then(({ data: acts }) => {
-    if (!acts?.length) return;
-    const c = emissions(acts, isMarket), typed = +data.vs[earlier[0].id]?.energy;
-    prev = { label: earlier[0].label, s1: c.s1, s2l: c.s2l, energy: typed || energySummary(acts, isMarket).total / 1000 };
-    refresh();
-  });
+  // Compare against the latest earlier period with inventory entries.
+  if (earlier.length) (async () => {
+    for (const prior of earlier) {
+      const { data: acts, error } = await allActivities(prior.id);
+      if (error) return;
+      if (!acts?.length) continue;
+      const c = emissions(acts, isMarket);
+      prev = { label: prior.label, s1: c.s1, s2l: c.s2l, s3: c.s3,
+        scopes: [1, 2, 3].filter((scope) => acts.some((a) => a.scope === scope && !isMarket(a))) };
+      refresh();
+      return;
+    }
+  })().catch(() => {});
+
 
   return h('div', { class: 'card' }, h('h2', {}, 'Sustainability report for buyers and banks (EU Voluntary Standard, formerly VSME)'),
     h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:13px' }, 'Your inventory and earlier answers are filled in automatically. Open any part marked "missing" and answer it; answers are saved for this period. Using the standard is voluntary. Check what your buyer asks for.'),
     edit ? null : h('p', { class: 'muted', style: 'font-size:13px' }, 'Only an owner or administrator can change the answers.'),
-    tiles, progress, gaps, ...Object.values(boxes).map((b) => b.el),
+    h('style', {}, visualCss), h('h3', {}, 'Sustainability overview'), analytics,
+    h('p', { class: 'muted' }, 'Disclosure completion'), progress, gaps, ...Object.values(boxes).map((b) => b.el),
     h('details', { class: 'fold fold-3' }, h('summary', {}, h('span', { class: 'fold-title' }, 'Optional extras: market-based Scope 2 and Scope 3')), h('div', { class: 'scroll' }, h('table', {}, extras))),
     h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'primary', onclick: report }, 'Download report'), h('button', { onclick: csv }, 'Download data (CSV)'),
       source && edit ? h('button', { onclick: copy }, `Copy answers from ${source.label}`) : null, copyNote),
