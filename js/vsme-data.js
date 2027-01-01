@@ -115,8 +115,8 @@ export const SECTIONS = [
       warn: (x, typed) => (!typed && x.e.unconverted ? `Not in this total (${x.e.unconverted}): ${x.e.skipped.join(', ')}. Type the full figure if needed.` : null) }),
     num('renewable', 'of which renewable (MWh), if you can obtain it', { optional: true, auto: (x) => (x.e.biofuel + x.e.renewableElec ? +((x.e.biofuel + x.e.renewableElec) / 1000).toFixed(3) : null),
       hint: 'Automatic figure counts biofuels and certificate or PPA electricity only. Add your own solar.' }),
-    num('s1', 'Scope 1 emissions (tCO2e)', { micro: true, locked: true, auto: (x) => (x.hasData ? +x.c.s1.toFixed(3) : null) }),
-    num('s2', 'Scope 2 emissions, location-based (tCO2e)', { micro: true, locked: true, auto: (x) => (x.hasData ? +x.c.s2l.toFixed(3) : null) }),
+    num('s1', 'Scope 1 emissions (tCO2e)', { micro: true, locked: true, auto: (x) => (x.scopes.includes(1) ? +x.c.s1.toFixed(3) : null) }),
+    num('s2', 'Scope 2 emissions, location-based (tCO2e)', { micro: true, locked: true, auto: (x) => (x.scopes.includes(2) ? +x.c.s2l.toFixed(3) : null) }),
   ]],
   ['B4', 'Pollution of air, water and soil', [
     pick('pollution', 'Must you report pollutants to an authority, or do you report them under an EMS?', ['No', 'Yes']),
@@ -175,7 +175,10 @@ export function evaluate(x, saved) {
       const typed = !f.locked && !f.shared && saved[f.id] != null && saved[f.id] !== '', value = val(f.id);
       const required = !f.optional && !(micro && f.micro);
       let warn = f.warn?.(x, typed) ?? null;
-      if (f.type === 'num' && value !== '' && (+value < 0 && f.min !== null || (f.max && +value > f.max))) warn = f.max ? `Must be between 0 and ${f.max}.` : 'Cannot be negative.';
+      if (f.type === 'num' && value !== '') {
+        if (!Number.isFinite(Number(value))) warn = 'Enter a finite number.';
+        else if ((+value < 0 && f.min !== null) || (f.max != null && +value > f.max)) warn = f.max != null ? `Must be between 0 and ${f.max}.` : 'Cannot be negative.';
+      }
       return { ...f, value, required, warn, auto: auto(f), typed };
     });
     // cross-checks
@@ -183,8 +186,17 @@ export function evaluate(x, saved) {
       const parts = ids.map(val); if (!x.emp || parts.slice(0, 2).some((p) => p === '')) return;
       const total = parts.reduce((n, p) => n + (+p || 0), 0); if (Math.abs(total - x.emp) > 0.5) get(ids[0]).warn = `${what} adds up to ${total}, but B1 says ${x.emp} employees.`;
     };
+    if (code === 'B1' && val('option') === 'Option B: Basic and Comprehensive') {
+      get('option').warn = 'This export covers the Basic Module only. Prepare the Comprehensive Module separately.';
+    }
     if (code === 'B8') { sumIs(['perm', 'temp'], 'Permanent plus temporary'); sumIs(['female', 'male', 'othergender'], 'The gender split'); }
     if (code === 'B3' && get('renewable').value !== '' && +get('renewable').value > +val('energy')) get('renewable').warn = 'Renewable energy is more than the total.';
+    if (code === 'B6') {
+      const present = (id) => get(id) && get(id).value !== '';
+      if (present('consumed') && present('water') && +val('consumed') > +val('water')) get('consumed').warn = 'Water consumption exceeds withdrawal.';
+      if (present('stress') && present('water') && +val('stress') > +val('water')) get('stress').warn = 'Water-stress consumption exceeds withdrawal.';
+      if (present('stress') && present('consumed') && +val('stress') > +val('consumed')) get('stress').warn = 'Water-stress consumption exceeds total consumption.';
+    }
     if (code === 'B7' && get('hazard').value !== '' && +get('hazard').value > +val('waste')) get('hazard').warn = 'Hazardous waste is more than the total.';
     if (code === 'B4' && val('pollution') === 'Yes') {
       const warn = pollutionWarnings(pollutionRows(x.results, val('wwm3'), x.pollrows), x.pollrows).filter((w) => w.includes('twice'));
