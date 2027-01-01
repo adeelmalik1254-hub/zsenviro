@@ -23,7 +23,7 @@ function questionnaire(ans) {
   return box('Supplier due-diligence questionnaire (read-only)', `${answered.length} of ${Q.length} questions answered by the client. These are the client's own statements, not checked by ZSEnviro.`, ...rows);
 }
 
-function narrative(ifrs) {
+function narrative(ifrs, legacy = false) {
   const all = F.flatMap(([, qs]) => qs), written = all.filter(([id]) => (ifrs[id] || '').trim());
   if (!written.length) return box('Climate-related disclosure narrative (read-only)', 'The client has not written any sections yet.');
   const rows = [];
@@ -31,11 +31,11 @@ function narrative(ifrs) {
     rows.push(h('h3', { style: 'margin:12px 0 6px;font-size:14px' }, grp));
     qs.forEach(([id, name]) => rows.push(h('div', { style: 'margin-bottom:8px;font-size:13px' }, h('strong', {}, name), h('div', { style: 'white-space:pre-wrap' }, (ifrs[id] || '').trim() || '(not written yet)'))));
   });
-  return box('Climate-related disclosure narrative (read-only)', `${written.length} of ${all.length} sections written by the client. This is a draft in the IFRS S2 structure, not a complete report.`, ...rows);
+  return box('Climate-related disclosure narrative (read-only)', `${written.length} of ${all.length} sections written by the client. ${legacy ? 'Shared legacy text, not specific to this period. ' : ''}This is a draft in the IFRS S2 structure.`, ...rows);
 }
 
 export function viewVerifierExtras() {
   if (!S.orgId) return null;
   const data = sget(S.orgId, 'questionnaire', null);
-  return h('div', {}, questionnaire(data.ans || {}), narrative(data.ifrs || {}));
+  return h('div', {}, questionnaire(data.ans || {}), narrative(data.ifrsPeriods?.[S.periodId]?.answers || data.ifrs || {}, !data.ifrsPeriods?.[S.periodId]?.answers));
 }
