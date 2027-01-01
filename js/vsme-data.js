@@ -34,6 +34,21 @@ const LEGAL = [[/\((pvt|private)\.?\)\s*(ltd|limited)|\b(pvt|private)\.? (ltd|li
 const LOADS = ['BOD5 (mg/l)', 'COD (mg/l)', 'Total suspended solids (mg/l)', 'Oil and grease (mg/l)'];
 export const POLLUTANTS = ['COD', 'BOD5', 'Total suspended solids', 'Oil and grease', 'NOx', 'SOx', 'Dust (particulate matter)', 'VOC', 'Other'];
 
+// where each pollutant is normally released; wastewater measures cannot be released to air
+const IN_WATER = ['COD', 'BOD5', 'Total suspended solids', 'Oil and grease'], IN_AIR = ['NOx', 'SOx', 'Dust (particulate matter)', 'VOC'];
+export const usualMedium = (p) => (IN_WATER.includes(p) ? 'Water' : IN_AIR.includes(p) ? 'Air' : null);
+export const mediumOf = (r) => (IN_WATER.includes(r.p) && r.to === 'Air' ? 'Water' : r.to);
+
+// things the client should look at before using the rows
+export function pollutionWarnings(rows, own) {
+  const seen = new Set(), twice = new Set();
+  for (const r of rows) { const k = `${r.p} to ${r.to.toLowerCase()}`; if (seen.has(k) && r.p !== 'Other') twice.add(k); seen.add(k); }
+  const out = [...twice].map((k) => `${k} is listed twice: remove one row.`);
+  const empty = (own || []).filter((r) => r.p && (r.kg === '' || r.kg == null)).map((r) => r.p);
+  if (empty.length) out.push(`Not counted until you enter kg: ${empty.join(', ')}.`);
+  return out;
+}
+
 // rows worked out from the lab results (average of the samples), followed by the rows the client typed
 export function pollutionRows(results, volume, own) {
   const rows = [];
@@ -41,7 +56,7 @@ export function pollutionRows(results, volume, own) {
     const got = results.filter((r) => r.param === param && r.value !== '' && r.value != null && +r.value >= 0);
     if (got.length) rows.push({ p: param.replace(' (mg/l)', ''), to: 'Water', kg: +((got.reduce((n, r) => n + +r.value, 0) / got.length) * volume / 1000).toFixed(1), from: `average of ${got.length} lab result${got.length > 1 ? 's' : ''}` });
   }
-  return [...rows, ...(own || []).filter((r) => r.p && r.kg !== '' && r.kg != null).map((r) => ({ ...r, from: 'entered' }))];
+  return [...rows, ...(own || []).filter((r) => r.p && r.kg !== '' && r.kg != null).map((r) => ({ ...r, to: mediumOf(r), from: 'entered' }))];
 }
 export const pollutionText = (rows) => rows.map((r) => `${r.p} to ${r.to.toLowerCase()}: ${r.kg} kg (${r.from})`).join('; ');
 
@@ -171,6 +186,10 @@ export function evaluate(x, saved) {
     if (code === 'B8') { sumIs(['perm', 'temp'], 'Permanent plus temporary'); sumIs(['female', 'male', 'othergender'], 'The gender split'); }
     if (code === 'B3' && get('renewable').value !== '' && +get('renewable').value > +val('energy')) get('renewable').warn = 'Renewable energy is more than the total.';
     if (code === 'B7' && get('hazard').value !== '' && +get('hazard').value > +val('waste')) get('hazard').warn = 'Hazardous waste is more than the total.';
+    if (code === 'B4' && val('pollution') === 'Yes') {
+      const warn = pollutionWarnings(pollutionRows(x.results, val('wwm3'), x.pollrows), x.pollrows).filter((w) => w.includes('twice'));
+      if (warn.length) get('pollutants').warn = warn.join(' ');
+    }
     const missing = fields.filter((f) => f.required && f.value === '').length, checks = fields.filter((f) => f.warn).length;
     const voluntary = micro && fields.every((f) => f.micro) && fields.every((f) => f.value === '');
     return { code, title, fields, missing, checks, status: voluntary ? 'Voluntary' : missing ? 'Missing' : checks ? 'Check' : 'Ready' };

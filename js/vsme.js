@@ -9,7 +9,7 @@ import { coGet, empGet, regLevels } from './regulations.js';
 import { SECTOR } from './sectors.js';
 import { sget, ssave } from './settings.js';
 import { canManage, download, esc, factorOf, isMarket, toCsv } from './util.js';
-import { CONFIRM, POLLUTANTS, SECTIONS, emissions, evaluate, pollutionRows, readAnswers, waste } from './vsme-data.js';
+import { CONFIRM, POLLUTANTS, SECTIONS, emissions, evaluate, mediumOf, pollutionRows, pollutionWarnings, usualMedium, readAnswers, waste } from './vsme-data.js';
 
 const STANDARD = 'EU Voluntary Standard, Commission Delegated Regulation (EU) 2026/1560, Basic Module';
 const COLOR = { Ready: 'var(--ok)', Voluntary: 'var(--muted)', Check: 'var(--s3)', Missing: 'var(--err)' };
@@ -68,8 +68,9 @@ export function viewVsme() {
     }
     const change = (now, before) => (before ? ` (${now >= before ? '+' : ''}${fmt(((now - before) / before) * 100, 1)}% on ${prev.label})` : '');
     const b4 = boxes.B4.body;
-    if (!b4.contains(polBox)) { b4.append(polBox, polNote); drawPol(); }
-    polBox.hidden = polNote.hidden = r.val('pollution') !== 'Yes';
+    if (!b4.contains(polBox)) { b4.append(polBox, polWarn, polNote); drawPol(); }
+    polBox.hidden = polNote.hidden = polWarn.hidden = r.val('pollution') !== 'Yes';
+    polWarn.textContent = pollutionWarnings(pollutionRows(x.results, r.val('wwm3'), x.pollrows), x.pollrows).join(' ');
     const lab = pollutionRows(x.results, r.val('wwm3'), []);
     polNote.className = 'hint';
     polNote.textContent = lab.length ? `From lab results: ${lab.map((l) => `${l.p} ${l.kg} kg`).join(', ')}.` : 'Lab results are taken from "Environmental limits and test results" once you enter the wastewater volume.';
@@ -93,12 +94,14 @@ export function viewVsme() {
   const extras = h('tbody', {});
 
   // ── pollutant table inside B4: lab results are worked out, other rows are typed
-  const polBox = h('div', {}), polNote = h('div', {});
+  const polBox = h('div', {}), polNote = h('div', {}), polWarn = h('div', { class: 'hint warn', role: 'status' });
   const savePol = () => { ssave(orgId, 'questionnaire', null, data); refresh(); };
+  const IN_WATER = (name) => usualMedium(name) === 'Water';
   const polRow = (r, i) => {
-    const sel = (key, options) => { const el = h('select', { disabled: !edit, 'aria-label': key === 'p' ? 'Pollutant' : 'Released to', onchange: () => { r[key] = el.value; savePol(); } }, options.map((o) => h('option', { value: o, selected: o === r[key] }, o || 'Pollutant'))); return h('div', { class: 'grow' }, el); };
+    r.to = mediumOf(r); // repairs older rows that put a wastewater measure in the air
+    const sel = (key, options) => { const el = h('select', { disabled: !edit, 'aria-label': key === 'p' ? 'Pollutant' : 'Released to', onchange: () => { r[key] = el.value; const usual = key === 'p' && usualMedium(r.p); if (usual) { r.to = usual; drawPol(); } savePol(); } }, options.map((o) => h('option', { value: o, selected: o === r[key] }, o || 'Pollutant'))); return h('div', { class: 'grow' }, el); };
     const kg = h('input', { type: 'number', min: '0', step: 'any', placeholder: 'kg per year', 'aria-label': 'kg per year', value: r.kg ?? '', disabled: !edit, oninput: () => { r.kg = kg.value; savePol(); } });
-    return h('div', { class: 'row', style: 'margin-bottom:6px' }, sel('p', ['', ...POLLUTANTS]), sel('to', ['Air', 'Water', 'Soil']), h('div', { class: 'grow' }, kg),
+    return h('div', { class: 'row', style: 'margin-bottom:6px' }, sel('p', ['', ...POLLUTANTS]), sel('to', IN_WATER(r.p) ? ['Water', 'Soil'] : ['Air', 'Water', 'Soil']), h('div', { class: 'grow' }, kg),
       edit ? h('button', { onclick: () => { saved.pollrows.splice(i, 1); drawPol(); savePol(); } }, 'Remove') : null);
   };
   const drawPol = () => polBox.replaceChildren(h('label', {}, 'Other pollutants (for example air emissions from stack monitoring)'), ...(saved.pollrows || []).map(polRow),
