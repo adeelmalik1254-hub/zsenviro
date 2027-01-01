@@ -25,6 +25,51 @@ export function waste(acts, factorOf) {
   return { total, share: total ? (recycled / total) * 100 : null };
 }
 
+// NACE divisions usually used for each sector: a suggestion for the client to check
+const NACE = { textile_apparel: '13, 14', dyeing_finishing: '13.30', home_textiles: '13.92', leather_footwear: '15', food_beverage: '10, 11', packaging_paper_printing: '17, 18', plastics_chemicals: '20, 22',
+  metal_auto_engineering: '24, 25', iron_steel: '24', aluminium: '24.42', cement_clinker: '23.51', fertilisers: '20.15', furniture_wood: '16, 31', logistics_freight: '49, 52' };
+const LEGAL = [[/\((pvt|private)\.?\)\s*(ltd|limited)|\b(pvt|private)\.? (ltd|limited)\b/i, 'Private limited company'], [/\bgmbh\b/i, 'GmbH'], [/\bplc\b/i, 'Public limited company'], [/\bllc\b/i, 'Limited liability company']];
+
+// wastewater parameters that can be turned into a yearly amount: kg = mg/l x m3 / 1000
+const LOADS = ['BOD5 (mg/l)', 'COD (mg/l)', 'Total suspended solids (mg/l)', 'Oil and grease (mg/l)'];
+export const POLLUTANTS = ['COD', 'BOD5', 'Total suspended solids', 'Oil and grease', 'NOx', 'SOx', 'Dust (particulate matter)', 'VOC', 'Other'];
+
+// rows worked out from the lab results (average of the samples), followed by the rows the client typed
+export function pollutionRows(results, volume, own) {
+  const rows = [];
+  if (+volume > 0) for (const param of LOADS) {
+    const got = results.filter((r) => r.param === param && r.value !== '' && r.value != null && +r.value >= 0);
+    if (got.length) rows.push({ p: param.replace(' (mg/l)', ''), to: 'Water', kg: +((got.reduce((n, r) => n + +r.value, 0) / got.length) * volume / 1000).toFixed(1), from: `average of ${got.length} lab result${got.length > 1 ? 's' : ''}` });
+  }
+  return [...rows, ...(own || []).filter((r) => r.p && r.kg !== '' && r.kg != null).map((r) => ({ ...r, from: 'entered' }))];
+}
+export const pollutionText = (rows) => rows.map((r) => `${r.p} to ${r.to.toLowerCase()}: ${r.kg} kg (${r.from})`).join('; ');
+
+// statements a client can confirm together instead of answering one by one; nothing is ticked for them
+export const CONFIRM = [
+  ['B4', 'We do not have to report pollutants to any authority, and do not report them under an environmental management system', { pollution: 'No' }],
+  ['B5', 'None of our sites is in or near a biodiversity-sensitive area', { bio: 'No' }],
+  ['B6', 'Our processes do not use significant amounts of water', { waterproc: 'No' }],
+  ['B9', 'We had no recordable work accidents and no work-related deaths in this period', { accidents: '0', fatal: '0' }],
+  ['B11', 'We had no convictions or fines for corruption or bribery in this period', { convicted: 'No' }],
+];
+
+// answers from an uploaded form: only known, editable fields with values of the right kind are accepted
+export function readAnswers(rows) {
+  const defs = new Map(SECTIONS.flatMap(([, , list]) => list).filter((f) => !f.locked).map((f) => [f.id, f]));
+  const good = {}, bad = [];
+  const head = rows[0]?.map((c) => c.trim().toLowerCase()) ?? [], id = head.indexOf('field'), ans = head.indexOf('answer');
+  if (id < 0 || ans < 0) return null;
+  for (const row of rows.slice(1)) {
+    const f = defs.get(row[id]?.trim()); let v = (row[ans] ?? '').trim();
+    if (!f || !v) continue;
+    if (f.type === 'num') { v = v.replaceAll(',', ''); if (!Number.isFinite(+v) || (+v < 0 && f.min !== null) || (f.max && +v > f.max)) { bad.push(f.label); continue; } }
+    if (f.type === 'select') { const hit = f.options.find((o) => o.toLowerCase() === v.toLowerCase()); if (!hit) { bad.push(f.label); continue; } v = hit; }
+    good[f.id] = v.slice(0, 1000);
+  }
+  return { good, bad };
+}
+
 const num = (id, label, more = {}) => ({ id, label, type: 'num', ...more });
 const pick = (id, label, options, more = {}) => ({ id, label, type: 'select', options, ...more });
 const text = (id, label, more = {}) => ({ id, label, type: 'text', ...more });
@@ -36,13 +81,13 @@ export const SECTIONS = [
     pick('option', 'Module option', ['Option A: Basic Module', 'Option B: Basic and Comprehensive'], { auto: () => 'Option A: Basic Module' }),
     pick('basis', 'Report covers', ['Individual company', 'Consolidated group'], { auto: () => 'Individual company' }),
     text('subs', 'Subsidiaries and their registered addresses', { when: (v) => v('basis') === 'Consolidated group' }),
-    text('legal', 'Legal form (for example private limited)'),
-    text('nace', 'NACE sector code(s)'),
+    text('legal', 'Legal form (for example private limited)', { auto: (x) => LEGAL.find(([re]) => re.test(x.name))?.[1] ?? null, hint: 'Suggested from the company name. Please check it.' }),
+    text('nace', 'NACE sector code(s)', { auto: (x) => NACE[x.sector] ?? null, hint: 'Usual codes for your sector. Please check them.' }),
     num('assets', 'Total assets (EUR)'),
     num('turnover', 'Turnover (EUR)'),
     num('emp', 'Number of employees', { auto: (x) => x.emp || null, shared: 'emp' }),
     text('country', 'Main country of operations', { auto: (x) => x.country || null }),
-    text('sites', 'Sites: location or map coordinates'),
+    text('sites', 'Sites: location or map coordinates', { auto: (x) => x.sites || null, hint: 'From your facility list. Add the address or coordinates.' }),
     text('certs', 'Sustainability certificates or labels', { optional: true }),
     text('omitted', 'Disclosures left out, and why', { optional: true }),
   ]],
@@ -60,7 +105,8 @@ export const SECTIONS = [
   ]],
   ['B4', 'Pollution of air, water and soil', [
     pick('pollution', 'Must you report pollutants to an authority, or do you report them under an EMS?', ['No', 'Yes']),
-    text('pollutants', 'Pollutants, amounts and medium (or a web link)', { when: (v) => v('pollution') === 'Yes' }),
+    num('wwm3', 'Wastewater discharged in the year (m3)', { optional: true, when: (v) => v('pollution') === 'Yes', hint: 'Turns your lab results into yearly amounts.' }),
+    text('pollutants', 'Pollutants, amounts and medium (or a web link)', { when: (v) => v('pollution') === 'Yes', auto: (x, v) => pollutionText(pollutionRows(x.results, v('wwm3'), x.pollrows)) || null }),
   ]],
   ['B5', 'Biodiversity', [
     pick('bio', 'Any site in or near a biodiversity-sensitive area?', ['No', 'Yes']),
@@ -73,7 +119,7 @@ export const SECTIONS = [
     num('stress', 'Water consumed at sites in water-stress areas (m3)', { micro: true, hint: 'Enter 0 if no site is in such an area.' }),
   ]],
   ['B7', 'Resources, circular economy and waste', [
-    text('circular', 'Do you apply circular-economy principles, and how?', { micro: true }),
+    text('circular', 'Do you apply circular-economy principles, and how?', { micro: true, auto: (x) => (x.w.share > 0 ? `Yes: ${+x.w.share.toFixed(1)}% of recorded waste is recycled or composted` : null) }),
     num('waste', 'Total waste (tonnes)', { micro: true, auto: (x) => (x.w.total ? +x.w.total.toFixed(3) : null), hint: 'Automatic figure comes from your waste entries.' }),
     num('hazard', 'of which hazardous waste (tonnes)', { micro: true }),
     num('recycled', 'Share sent to recycling or reuse (%)', { micro: true, max: 100, auto: (x) => (x.w.share == null ? null : +x.w.share.toFixed(1)) }),
@@ -86,8 +132,8 @@ export const SECTIONS = [
   ]],
   ['B9', 'Health and safety', [
     num('accidents', 'Recordable work-related accidents'),
-    num('hours', 'Total hours worked in the year'),
-    num('rate', 'Accident rate per 200,000 hours', { locked: true, auto: (x, v) => (v('hours') > 0 && v('accidents') !== '' ? +((v('accidents') / v('hours')) * 200000).toFixed(2) : null) }),
+    num('hours', 'Total hours worked in the year', { when: (v) => !(v('accidents') !== '' && +v('accidents') === 0) }),
+    num('rate', 'Accident rate per 200,000 hours', { locked: true, auto: (x, v) => (v('accidents') === '' ? null : +v('accidents') === 0 ? 0 : v('hours') > 0 ? +((v('accidents') / v('hours')) * 200000).toFixed(2) : null) }),
     num('fatal', 'Deaths from work accidents and work-related ill health'),
   ]],
   ['B10', 'Pay, collective bargaining and training', [

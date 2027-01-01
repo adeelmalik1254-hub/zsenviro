@@ -1,13 +1,15 @@
 // ZSEnviro: EU Voluntary Standard (formerly VSME) report, Basic Module B1 to B11: filled from the app's data, answers saved per period
-import { S, fmt, h, today } from './core.js';
+import { S, fmt, h, sb, today } from './core.js';
 import { allActivities } from './data.js';
 import { energySummary } from './energy.js';
+import { parseCsv } from './import.js';
+import { COUNTRIES } from './org.js';
 import { upgradeCard } from './plans.js';
 import { coGet, empGet, regLevels } from './regulations.js';
 import { SECTOR } from './sectors.js';
 import { sget, ssave } from './settings.js';
 import { canManage, download, esc, factorOf, isMarket, toCsv } from './util.js';
-import { SECTIONS, emissions, evaluate, waste } from './vsme-data.js';
+import { CONFIRM, POLLUTANTS, SECTIONS, emissions, evaluate, pollutionRows, readAnswers, waste } from './vsme-data.js';
 
 const STANDARD = 'EU Voluntary Standard, Commission Delegated Regulation (EU) 2026/1560, Basic Module';
 const COLOR = { Ready: 'var(--ok)', Voluntary: 'var(--muted)', Check: 'var(--s3)', Missing: 'var(--err)' };
@@ -22,7 +24,8 @@ export function viewVsme() {
   const data = sget(orgId, 'questionnaire', null); data.vs = data.vs || {};
   const saved = (data.vs[p.id] = data.vs[p.id] || {});
   const context = () => ({ c: emissions(S.activities, isMarket), e: energySummary(S.activities, isMarket), w: waste(S.activities, factorOf), hasData: S.activities.length > 0,
-    emp: empGet(orgId), country: org.country_code || '', ans: data.ans || {}, target: Object.keys(sget(orgId, 'reduction_target', null)).length > 0 });
+    emp: empGet(orgId), country: COUNTRIES.find(([c]) => c === org.country_code)?.[1] || org.country_code || '', name: org.name || '', sector: org.industry, sites,
+    results: sget(orgId, 'limits', p.id).list || [], pollrows: saved.pollrows || [], ans: data.ans || {}, target: Object.keys(sget(orgId, 'reduction_target', null)).length > 0 });
   const store = (f, value) => {
     if (f.shared === 'emp') ssave(orgId, 'eu_exports', null, { ...coGet(orgId), emp: value });
     else { if (value === '') delete saved[f.id]; else saved[f.id] = value; ssave(orgId, 'questionnaire', null, data); }
@@ -31,7 +34,7 @@ export function viewVsme() {
 
   // ── screen: inputs are built once and updated in place, so typing is never interrupted
   const tiles = h('div', { class: 'tiles' }), progress = h('div', { style: 'margin:0 0 8px' }), boxes = {}, rows = {};
-  let prev = null;
+  let prev = null, sites = '';
   const input = (f) => {
     const off = !edit || f.locked;
     const el = f.type === 'select' ? h('select', { disabled: off }, h('option', { value: '' }, 'Choose'), f.options.map((o) => h('option', { value: o }, o)))
@@ -64,6 +67,12 @@ export function viewVsme() {
       for (const id of Object.keys(rows)) if (box.body.contains(rows[id].wrap) && !shown.has(id)) rows[id].wrap.hidden = true;
     }
     const change = (now, before) => (before ? ` (${now >= before ? '+' : ''}${fmt(((now - before) / before) * 100, 1)}% on ${prev.label})` : '');
+    const b4 = boxes.B4.body;
+    if (!b4.contains(polBox)) { b4.append(polBox, polNote); drawPol(); }
+    polBox.hidden = polNote.hidden = r.val('pollution') !== 'Yes';
+    const lab = pollutionRows(x.results, r.val('wwm3'), []);
+    polNote.className = 'hint';
+    polNote.textContent = lab.length ? `From lab results: ${lab.map((l) => `${l.p} ${l.kg} kg`).join(', ')}.` : 'Lab results are taken from "Environmental limits and test results" once you enter the wastewater volume.';
     const tile = (k, v, u) => h('div', { class: 'tile' }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v), h('div', { class: 'u' }, u));
     const energy = r.val('energy');
     tiles.replaceChildren(
@@ -82,6 +91,53 @@ export function viewVsme() {
       ...(turnover > 0 ? [['GHG intensity, only if a buyer asks (tCO2e per EUR million)', fmt((x.c.s1 + x.c.s2l) / (turnover / 1e6), 2)]] : [])];
   };
   const extras = h('tbody', {});
+
+  // ── pollutant table inside B4: lab results are worked out, other rows are typed
+  const polBox = h('div', {}), polNote = h('div', {});
+  const savePol = () => { ssave(orgId, 'questionnaire', null, data); refresh(); };
+  const polRow = (r, i) => {
+    const sel = (key, options) => { const el = h('select', { disabled: !edit, 'aria-label': key === 'p' ? 'Pollutant' : 'Released to', onchange: () => { r[key] = el.value; savePol(); } }, options.map((o) => h('option', { value: o, selected: o === r[key] }, o || 'Pollutant'))); return h('div', { class: 'grow' }, el); };
+    const kg = h('input', { type: 'number', min: '0', step: 'any', placeholder: 'kg per year', 'aria-label': 'kg per year', value: r.kg ?? '', disabled: !edit, oninput: () => { r.kg = kg.value; savePol(); } });
+    return h('div', { class: 'row', style: 'margin-bottom:6px' }, sel('p', ['', ...POLLUTANTS]), sel('to', ['Air', 'Water', 'Soil']), h('div', { class: 'grow' }, kg),
+      edit ? h('button', { onclick: () => { saved.pollrows.splice(i, 1); drawPol(); savePol(); } }, 'Remove') : null);
+  };
+  const drawPol = () => polBox.replaceChildren(h('label', {}, 'Other pollutants (for example air emissions from stack monitoring)'), ...(saved.pollrows || []).map(polRow),
+    edit ? h('button', { onclick: () => { (saved.pollrows ||= []).push({ p: '', to: 'Air', kg: '' }); drawPol(); } }, 'Add pollutant') : h('span'));
+
+  // ── filling the gaps: confirm several "none" statements at once, or send one form to whoever has the facts
+  const gapNote = h('p', { class: 'muted', role: 'status', style: 'font-size:13px;margin:6px 0 0' });
+  const apply = (values) => {
+    const { emp, ...rest } = values;
+    if (emp) ssave(orgId, 'eu_exports', null, { ...coGet(orgId), emp });
+    Object.assign(saved, rest); ssave(orgId, 'questionnaire', null, data); refresh();
+  };
+  const ticks = CONFIRM.map(([code, text, values]) => ({ values, box: h('input', { type: 'checkbox', style: 'width:auto;margin-top:2px' }), text: `${code}: ${text}.` }));
+  const confirm = () => {
+    const chosen = ticks.filter((t) => t.box.checked);
+    if (!chosen.length) { gapNote.textContent = 'Tick the statements that are true first.'; return; }
+    apply(Object.assign({}, ...chosen.map((t) => t.values))); ticks.forEach((t) => { t.box.checked = false; });
+    gapNote.textContent = `${chosen.length} confirmed and saved.`;
+  };
+  const sendForm = () => {
+    const { r } = refresh(), open = new Set(r.sections.flatMap((s) => s.fields).filter((f) => f.value === '' && !f.locked).map((f) => f.id));
+    const shown = new Set(r.sections.flatMap((s) => s.fields.map((f) => f.id)));
+    const list = SECTIONS.flatMap(([code, title, fields]) => fields.filter((f) => !f.locked && (open.has(f.id) || !shown.has(f.id))).map((f) =>
+      [f.id, `${code} ${title}`, f.label, f.options ? f.options.join(' / ') : f.type === 'num' ? 'Number' : 'Text', f.optional ? 'Optional' : f.when ? 'Only if it applies' : 'Needed', '']));
+    download(file('questions') + '.csv', toCsv([['Field', 'Disclosure', 'Question', 'How to answer', 'Needed?', 'Answer'], ...list]), 'text/csv');
+    gapNote.textContent = `${list.length} open questions downloaded. Fill in the Answer column and upload the file here.`;
+  };
+  const upload = h('input', { type: 'file', accept: '.csv', style: 'width:auto;font-size:12px', 'aria-label': 'Upload the filled question sheet', onchange: async () => {
+    const f = upload.files[0]; if (!f) return;
+    const got = readAnswers(parseCsv(await f.text())); upload.value = '';
+    if (!got) { gapNote.textContent = 'This is not the question sheet. Download it here and keep its columns.'; return; }
+    apply(got.good);
+    gapNote.textContent = `${Object.keys(got.good).length} answers saved.${got.bad.length ? ' Not accepted, please correct: ' + got.bad.join('; ') + '.' : ''}`;
+  } });
+  const gaps = edit ? h('details', { class: 'fold fold-3' }, h('summary', {}, h('span', { class: 'fold-title' }, 'Fill the gaps quickly')), h('div', { style: 'padding:8px 2px' },
+    h('p', { style: 'margin:0 0 6px;font-weight:600' }, '1. Tick only what is true'),
+    ...ticks.map((t) => h('label', { class: 'agree' }, t.box, h('span', {}, t.text))), h('button', { onclick: confirm }, 'Confirm ticked'),
+    h('p', { style: 'margin:14px 0 6px;font-weight:600' }, '2. Send the rest to HR or the site manager'),
+    h('div', { class: 'row' }, h('button', { onclick: sendForm }, 'Download question sheet'), h('div', {}, h('label', {}, 'Upload the filled sheet'), upload)), gapNote)) : null;
 
   // ── exports
   const file = (kind) => `voluntary_standard_${kind}_${(org.name || 'client').replace(/\W+/g, '_')}_${(p.label || '').replace(/\W+/g, '_')}`;
@@ -119,6 +175,10 @@ ${groups.map(([code, title]) => `<h2>${esc(code)} ${esc(title)}</h2><table>${t.r
   const copyNote = h('span', { class: 'muted', style: 'font-size:13px' });
 
   refresh();
+  sb.from('facilities').select('name,country_code').eq('org_id', orgId).order('name').then(({ data: list }) => {
+    if (!list?.length) return;
+    sites = list.map((f) => `${f.name} (${f.country_code})`).join('; '); refresh();
+  });
   if (earlier.length) allActivities(earlier[0].id).then(({ data: acts }) => {
     if (!acts?.length) return;
     const c = emissions(acts, isMarket), typed = +data.vs[earlier[0].id]?.energy;
@@ -129,7 +189,7 @@ ${groups.map(([code, title]) => `<h2>${esc(code)} ${esc(title)}</h2><table>${t.r
   return h('div', { class: 'card' }, h('h2', {}, 'Sustainability report for buyers and banks (EU Voluntary Standard, formerly VSME)'),
     h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:13px' }, 'Your inventory and earlier answers are filled in automatically. Open any part marked "missing" and answer it; answers are saved for this period. Using the standard is voluntary. Check what your buyer asks for.'),
     edit ? null : h('p', { class: 'muted', style: 'font-size:13px' }, 'Only an owner or administrator can change the answers.'),
-    tiles, progress, ...Object.values(boxes).map((b) => b.el),
+    tiles, progress, gaps, ...Object.values(boxes).map((b) => b.el),
     h('details', { class: 'fold fold-3' }, h('summary', {}, h('span', { class: 'fold-title' }, 'Optional extras: market-based Scope 2 and Scope 3')), h('div', { class: 'scroll' }, h('table', {}, extras))),
     h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'primary', onclick: report }, 'Download report'), h('button', { onclick: csv }, 'Download data (CSV)'),
       source && edit ? h('button', { onclick: copy }, `Copy answers from ${source.label}`) : null, copyNote),
