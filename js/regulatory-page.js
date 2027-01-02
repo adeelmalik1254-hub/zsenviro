@@ -21,6 +21,7 @@ import { viewPcf, viewEudr } from './pcf-eudr.js';
 import { viewLimits } from './limits.js';
 import { viewEmsFacility } from './ems-facility.js';
 import { viewEmsSystem } from './ems-system.js';
+import { viewComplianceCenter } from './compliance-center.js';
 import { canManage, isMarket } from './util.js';
 
 const curOrg = () => S.orgs.find((o) => o.id === S.orgId);
@@ -36,7 +37,7 @@ export function viewRegulatoryLink() {
   if (!curOrg()) return null;
   const gs = groups(), t = gs.map(count).reduce((n, c) => ({ done: n.done + c.done, missing: n.missing + c.missing, manual: n.manual + c.manual }), { done: 0, missing: 0, manual: 0 });
   return h('div', { class: 'card', style: 'display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center' },
-    h('strong', {}, 'Regulatory readiness'),
+    h('strong', {}, 'Sustainability & Compliance Management'),
     h('span', { class: 'muted' }, gs.length ? `${gs.length} regulations or buyer requests apply. Automatic checks: ${t.done} done, ${t.missing} missing; ${t.manual} manual.` : 'See which regulations and buyer requests apply to this client, and the CBAM tools.'),
     h('button', { class: 'primary', onclick: () => { S.regulatory = true; render(); } }, 'Open'));
 }
@@ -137,6 +138,6 @@ export function viewRegulatoryPage() {
   return h('div', {},
     h('style', {}, '.sec > h2:first-child, .sec > h3:first-child { display: none; }'),
     h('div', { style: 'margin-bottom:12px' }, h('button', { onclick: () => { S.regulatory = false; render(); } }, 'Back to inventory')),
-    h('div', { class: 'card' }, foldable('reg', 'Regulatory readiness', org ? `Rules, buyer requests and records for ${org.name}` : 'Rules, buyer requests and records',
-      h('div', {}, sections), 1)));
+    h('div', { class: 'card' }, foldable('reg', 'Sustainability & Compliance Management System', org ? `Compliance and sustainability records for ${org.name}` : 'Compliance and sustainability records',
+      h('div', {}, iso ? viewComplianceCenter() : null, sections), 1)));
 }
