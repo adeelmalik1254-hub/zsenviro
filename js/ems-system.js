@@ -5,6 +5,7 @@ import { S, fmt, h, sb, today } from './core.js';
 import { facilityReport } from './facility-report.js';
 import { READY } from './ems-library.js';
 import { isoStatus } from './ems-status.js';
+import { viewIsoPathway } from './iso-pathway.js';
 import { proPlus, upgradeCard } from './plans.js';
 
 const CONDITIONS = [['normal', 'Normal operation'], ['abnormal', 'Abnormal (start-up, maintenance)'], ['emergency', 'Emergency']];
@@ -131,7 +132,8 @@ export function viewEmsSystem() {
     }
     body.replaceChildren(h('div', { class: 'row' }, h('div', { style: 'width:360px;max-width:100%' }, h('label', {}, 'Facility'), pick),
       h('button', { onclick: () => facilityReport(fid).catch((x) => tell('Could not make the report: ' + (x.message || x), true)) }, 'Open facility report')),
-      statusCard(status),
+      viewIsoPathway(status),
+      h('details', {}, h('summary', {}, 'Detailed ISO 14001 record checks'), statusCard(status)),
       ...(scopes && context && risks ? [at('scope', scopeSection(fid, scopes[0])), at('context', contextSection(fid, context))]
         : [h('p', { class: 'muted' }, 'Scope, context and risk records could not be loaded. Check that their database migration has been run.')]),
       at('policy', policySection(fid, policies)), roles ? at('roles', roleSection(fid, roles)) : h('p', { class: 'muted' }, 'Roles could not be loaded.'), ...(comms && awareness ? [at('awareness', awarenessSection(fid, awareness)), at('communications', commSection(fid, comms))]
