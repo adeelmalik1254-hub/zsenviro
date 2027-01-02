@@ -16,11 +16,13 @@ export function energyPerformance(d) {
 export function viewEnergyManagement() {
   const org = S.orgs.find((o) => o.id === S.orgId), p = S.periods.find((x) => x.id === S.periodId);
   if (!org || !p) return null;
-  const data = sget(org.id, 'energy_management', p.id);
+  const settings = sget(org.id, 'questionnaire', null);
+  settings.energyManagement ||= {};
+  const data = (settings.energyManagement[p.id] ||= {});
   const edit = S.isAdmin || ['owner','admin','member'].includes(S.roles?.get(org.id));
   const inventory = energySummary(S.activities, isMarket);
   const result = h('div', {}), fields = {};
-  const save = () => ssave(org.id, 'energy_management', p.id, data);
+  const save = () => ssave(org.id, 'questionnaire', null, settings);
   const draw = () => {
     const m = energyPerformance(data);
     const show = (n) => n == null ? 'Not available' : fmt(n, 2);
