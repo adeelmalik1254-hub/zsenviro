@@ -21,6 +21,7 @@ import { viewPcf, viewEudr } from './pcf-eudr.js';
 import { viewLimits } from './limits.js';
 import { viewEmsFacility } from './ems-facility.js';
 import { viewEmsSystem } from './ems-system.js';
+import { viewEnergyManagement } from './energy-management.js';
 import { viewComplianceCenter } from './compliance-center.js';
 import { canManage, isMarket } from './util.js';
 
@@ -120,6 +121,8 @@ export function viewRegulatoryPage() {
       ['env-records', 'Policy, objectives, audits and actions', iso ? viewEmsSystem() : null],
       ['env-iso', 'What your plan includes', iso ? null : isoNotice(), 'ISO 14001 features'],
       ['env-limits', 'Test results compared with limits', gate(viewLimits(), 'Environmental limits and test results'), 'Environmental limits and test results']]),
+    section('reg-energy', 'Energy management', 'Energy reviews, baselines and performance', [
+      ['energy-iso', 'Energy management and ISO 50001 preparation', iso ? viewEnergyManagement() : null]]),
     section('reg-supply', 'Products and buyers', 'Product footprints and buyer requests', [
       ['sup-pcf', 'Emissions for each product', gate(viewPcf(), 'Product carbon footprint'), 'Product carbon footprint'],
       ['sup-eudr', 'Traceability for deforestation rules', gate(viewEudr(), 'EUDR traceability records'), 'EUDR traceability records'],
